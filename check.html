@@ -1,0 +1,21 @@
+<!doctype html><html lang="ka"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>იმპერია: კავშირის შემოწმება</title>
+<style>body{background:#120e08;color:#f3e7cc;font:16px/1.5 system-ui,sans-serif;padding:16px;max-width:640px;margin:auto}li{margin:6px 0}b.ok{color:#8fe08a}b.no{color:#ff8a7a}textarea{width:100%;height:110px;background:#000;color:#e9dcc0;font:12px monospace}button{font-size:16px;padding:8px 14px}</style></head>
+<body><h2>კავშირის შემოწმება</h2><p>ეს გვერდი ამოწმებს, რომელ სერვერამდე აღწევს ეს ტელეფონი. ორივე ტელეფონზე გახსენით და შედეგი შეადარეთ.</p>
+<ul id="L"></ul><textarea id="T" readonly></textarea><p><button id="C">კოპირება</button> <button onclick="location.reload()">თავიდან</button></p>
+<script src="mqtt.min.js"></script><script src="peerjs.min.js"></script><script src="netlink.js"></script>
+<script>
+const L=document.getElementById('L'),T=document.getElementById('T'),out=[navigator.userAgent];
+const row=(name)=>{const li=document.createElement('li');li.textContent=name+': ვამოწმებ…';L.appendChild(li);return (ok,t)=>{li.innerHTML=name+': <b class="'+(ok?'ok':'no')+'">'+(ok?'✓ ':'✗ ')+t+'</b>';out.push(name+' '+(ok?'ok ':'no ')+t);T.value=out.join('\n');};};
+const topic='imperia/check/'+Math.random().toString(36).slice(2,10);
+P2P.BROKERS.forEach((url,i)=>{const done=row('სერვერი '+(i+1)+' ('+url.split('/')[2]+')');const t0=Date.now();let fin=false;
+  try{const c=mqtt.connect(url,{clientId:'impchk_'+Math.random().toString(36).slice(2,9),connectTimeout:10000,reconnectPeriod:0,protocolVersion:4,timerVariant:'native'});
+    const to=setTimeout(()=>{if(!fin){fin=true;done(false,'პასუხი არ მოვიდა 12 წამში');try{c.end(true)}catch(e){}}},12000);
+    c.on('connect',()=>{c.subscribe(topic,{qos:0},()=>c.publish(topic,'ping'));});
+    c.on('message',()=>{if(fin)return;fin=true;clearTimeout(to);done(true,(Date.now()-t0)+' მწმ');c.end(true);});
+    c.on('error',e=>{if(fin)return;fin=true;clearTimeout(to);done(false,String(e&&e.message||e).slice(0,80));});
+  }catch(e){done(false,String(e.message||e));}
+});
+(function(){const done=row('პირდაპირი კავშირის სერვერი (peerjs)');const t0=Date.now();try{const p=new Peer(P2P.peerOpts());const to=setTimeout(()=>done(false,'პასუხი არ მოვიდა'),12000);p.on('open',()=>{clearTimeout(to);done(true,(Date.now()-t0)+' მწმ');p.destroy();});p.on('error',e=>{clearTimeout(to);done(false,String(e&&e.type||e));});}catch(e){done(false,String(e.message||e));}})();
+document.getElementById('C').onclick=()=>{try{navigator.clipboard.writeText(T.value)}catch(e){T.select();document.execCommand('copy')}};
+</script></body></html>
