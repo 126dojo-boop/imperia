@@ -47,6 +47,7 @@ const NET = {
   },
   onHello(m) {
     const d = m.data; if (!d || typeof d.n !== 'string' || d.n.length > 16) return;
+    if (d.v !== undefined && window.IMP_VER && String(d.v) !== window.IMP_VER) { this.verBad = true; UI.lobbyVia(); }
     const name = String(d.name || 'მოთამაშე').slice(0, 16);
     let s = this.slots.find(x => x.n === d.n);
     if (this.started) { if (s) this.sendStart(); return; }
@@ -54,7 +55,7 @@ const NET = {
     else if (s) s.name = name;
     this.sendLobby();
   },
-  sendLobby() { if (this.mode !== 'host') return; this.emit('lobby', { code: this.code, ep: epochOpt('lb'), slots: this.slots.map(s => ({ name: s.name, n: s.ai ? '' : s.n, ai: s.ai, diff: s.diff != null ? s.diff : 1 })) }); UI.renderLobby(); },
+  sendLobby() { if (this.mode !== 'host') return; this.emit('lobby', { v: window.IMP_VER || '', code: this.code, ep: epochOpt('lb'), slots: this.slots.map(s => ({ name: s.name, n: s.ai ? '' : s.n, ai: s.ai, diff: s.diff != null ? s.diff : 1 })) }); UI.renderLobby(); },
   addAI() { if (this.slots.length < 4) { this.slots.push({ name: 'კომპიუტერი', ai: true, diff: 1 }); this.sendLobby(); } },
   removeSlot(i) { if (i > 0) { this.slots.splice(i, 1); this.sendLobby(); } },
   cycleDiff(i) { const s = this.slots[i]; if (s && s.ai) { s.diff = (s.diff + 1) % 3; this.sendLobby(); } },
@@ -132,12 +133,12 @@ const NET = {
     clearTimeout(this.waitT); this.waitT = setTimeout(() => { if (this.mode === 'guest' && !this.gotLobby && !this.refused) UI.netWarn('silent'); }, 9000);
     clearTimeout(this.giveT); this.giveT = setTimeout(() => { if (this.mode === 'guest' && !this.gotLobby && !this.started) { this.leave(); UI.showScreen('mpMenu'); UI.toast('ოთახი ' + this.code + ' 45 წამში არ გამოგვეხმაურა. შეამოწმე კოდი და სთხოვე მასპინძელს, ოთახის გვერდი ღია ჰქონდეს, მერე თავიდან სცადე'); } }, 45000);
     clearInterval(this.viaT); this.viaT = setInterval(() => { if (this.mode === 'sp') { clearInterval(this.viaT); return; } UI.lobbyVia(); }, 1500);
-    this.on('lobby', m => { if (this.started || m.isMe && m.sameTab) return; const d = m.data; if (!d || !Array.isArray(d.slots)) return; if (!this.gotLobby) { this.gotLobby = true; UI.netWarn(null); } this.slots = d.slots.slice(0, 4).map(s => ({ name: String(s.name || '').slice(0, 16), n: String(s.n || ''), ai: !!s.ai, diff: clamp(s.diff | 0, 0, 2) })); if (d.ep) { $('lbE0').value = clamp(d.ep.e0 | 0, 0, 5); $('lbE1').value = clamp(d.ep.emax | 0, 0, 5); $('lbRes').value = clamp(d.ep.res | 0, 0, 3); $('lbPop').value = clamp(d.ep.pop == null ? 2 : d.ep.pop | 0, 0, 4); $('lbTw').value = clamp(d.ep.tw | 0, 0, 4); $('lbSpd').value = clamp(d.ep.spd == null ? 1 : d.ep.spd | 0, 0, 2); $('lbMap').value = clamp(d.ep.map | 0, 0, MAPS.length - 1); } UI.renderLobby(); });
+    this.on('lobby', m => { if (this.started || m.isMe && m.sameTab) return; const d = m.data; if (!d || !Array.isArray(d.slots)) return; if (d.v !== undefined && window.IMP_VER && String(d.v) !== window.IMP_VER) { this.verBad = true; UI.lobbyVia(); } if (!this.gotLobby) { this.gotLobby = true; UI.netWarn(null); } this.slots = d.slots.slice(0, 4).map(s => ({ name: String(s.name || '').slice(0, 16), n: String(s.n || ''), ai: !!s.ai, diff: clamp(s.diff | 0, 0, 2) })); if (d.ep) { $('lbE0').value = clamp(d.ep.e0 | 0, 0, 5); $('lbE1').value = clamp(d.ep.emax | 0, 0, 5); $('lbRes').value = clamp(d.ep.res | 0, 0, 3); $('lbPop').value = clamp(d.ep.pop == null ? 2 : d.ep.pop | 0, 0, 4); $('lbTw').value = clamp(d.ep.tw | 0, 0, 4); $('lbSpd').value = clamp(d.ep.spd == null ? 1 : d.ep.spd | 0, 0, 2); $('lbMap').value = clamp(d.ep.map | 0, 0, MAPS.length - 1); } UI.renderLobby(); });
     this.on('start', m => this.onStart(m.data));
     this.on('st', m => this.onSt(m.data));
     this.on('rs', m => this.onRs(m.data));
     this.on('over', m => { if (this.mode !== 'guest' || m.isMe) return; const d = m.data; if (d && Array.isArray(d.p) && Array.isArray(d.h)) { this.stats = d; if (UI.over && typeof STATS !== 'undefined') STATS.show(d); } });
-    const hello = () => this.emit('hello', { n: this.nonce, name: this.name });
+    const hello = () => this.emit('hello', { n: this.nonce, name: this.name, v: window.IMP_VER || '' });
     hello();
     clearInterval(this.helloT);
     this.helloT = setInterval(() => { if (!this.started) hello(); }, 1500);

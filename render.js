@@ -55,6 +55,44 @@ const R = {
       catch (e) { if (this.terrain) { this.terrain.width = this.terrain.height = 0; this.terrain = null; } if (ts === 0.35 && typeof showErr === 'function') showErr(e); }
     }
   },
+  to2d(msg, free) {
+    this.use3d = false; const c3 = document.getElementById('cv3'); if (c3) c3.style.display = 'none';
+    // give the graphics memory back so the 2D pictures have room; the menu button can start 3D again
+    if (free) { try { R3.ok = false; R3.world = null; R3.r.forceContextLoss(); R3.r.dispose(); } catch (e) { } try { if (c3) c3.remove(); } catch (e) { } }
+    try { localStorage.setItem('imp-gfx', '2d'); } catch (e) { }
+    this.terrain = null; this.buildTerrain();
+    if (typeof UI !== 'undefined') { UI.toast(msg); if (UI.gfxLabel) UI.gfxLabel(); }
+    this.diagNote = msg;
+  },
+  // the last frame is still on the 2D canvas: if the ground area is only the plain background colour, the
+  // terrain picture failed to draw (phones can refuse big pictures): rebuild it smaller, and say so if nothing helps
+  probe2d(dt) {
+    this.p2T = (this.p2T || 0) - dt; this.p2Age = (this.p2Age || 0) + dt;
+    if (this.p2T > 0 || this.p2Done || !G || !this.terrain || this.cam.z < 0.4) return;
+    this.p2T = this.p2Age < 30 ? 1.5 : 8;
+    try {
+      // look only where the player can see now (no fog there), so only the ground or a unit can be under the point
+      const c = this.ctx, w = this.cv.width, h = this.cv.height, k = w / this.W; let bg = 0, n = 0;
+      for (let j = 1; j <= 5; j++) for (let i = 1; i <= 7; i++) {
+        const sx = this.W * i / 8, sy = this.H * (j + 0.3) / 6.6, [tx, ty] = this.toWorld(sx, sy);
+        const X = Math.floor(tx), Y = Math.floor(ty);
+        if (X < 0 || Y < 0 || X >= N || Y >= N || this.vis[Y * N + X] !== 2) continue;
+        const d = c.getImageData(Math.floor(sx * k), Math.floor(sy * k), 1, 1).data; n++;
+        if (Math.abs(d[0] - 0x16) < 5 && Math.abs(d[1] - 0x20) < 5 && Math.abs(d[2] - 0x0f) < 5) bg++;
+      }
+      this.p2Last = bg + '/' + n;
+      this.p2Flat = (n >= 4 && bg >= n * 0.5) ? (this.p2Flat || 0) + 1 : 0;
+      if (this.p2Flat < 3) return;
+      this.p2Flat = 0;
+      const ts = this.tScale || 1;
+      if (ts > 0.35) {
+        if (typeof SPR !== 'undefined') { for (const v of SPR.values()) v.c.width = v.c.height = 0; SPR.clear(); if (typeof SPR_PX !== 'undefined') SPR_PX = 0; }
+        this.tScale = ts > 0.5 ? 0.5 : 0.35; this.terrain = null;
+        for (const t of this.tScale === 0.5 ? [0.5, 0.35] : [0.35]) { try { this.buildTerrainAt(t); this.tScale = t; break; } catch (e) { } }
+        this.diagNote = 'მიწის სურათი პატარა ზომით გადავხატე (' + this.tScale + ')';
+      } else { this.p2Done = true; this.diagNote = 'მიწის სურათი ვერ ჩანს'; if (typeof UI !== 'undefined' && UI.diag) UI.diag(true); }
+    } catch (e) { this.p2Done = true; this.p2Last = 'err ' + (e.message || e); }
+  },
   build3d() {
     try {
       R3.build();
@@ -243,9 +281,10 @@ const R = {
     const c = this.ctx, z = this.cam.z, dpr = this.dpr;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (this.use3d && R3.lost && performance.now() - R3.lostAt > 3000) { this.use3d = false; const c3 = document.getElementById('cv3'); if (c3) c3.style.display = 'none'; this.terrain = null; this.buildTerrain(); if (typeof UI !== 'undefined') UI.toast('3D დროებით გაითიშა, თამაში 2D-ში გრძელდება'); }
+    if (this.use3d && R3.blank) { this.to2d('3D ამ ტელეფონზე სურათს ვერ ხატავს, ჩავრთე 2D', true); }
     if (this.use3d && R3.lost) { c.fillStyle = '#16200f'; c.fillRect(0, 0, this.W, this.H); }
     else if (this.use3d) { c.clearRect(0, 0, this.W, this.H); try { R3.frame(dt); } catch (e) { this.use3d = false; const c3 = document.getElementById('cv3'); if (c3) c3.style.display = 'none'; this.terrain = null; this.buildTerrain(); throw e; } }
-    else { c.fillStyle = '#16200f'; c.fillRect(0, 0, this.W, this.H); }
+    else { this.probe2d(dt); c.fillStyle = '#16200f'; c.fillRect(0, 0, this.W, this.H); }
     c.setTransform(dpr * z, 0, 0, dpr * z, dpr * (this.W / 2 - this.cam.x * z), dpr * (this.H / 2 - this.cam.y * z));
     c.imageSmoothingEnabled = true;
     // terrain (only the visible part)

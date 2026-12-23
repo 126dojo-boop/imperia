@@ -605,8 +605,52 @@ const UI = {
     const r = NET.r, p2p = NET.room && NET.room.p2p;
     if (!p2p || !r) { el.hidden = true; return; }
     const v = r.via === 'both' || r.via === 'direct' ? 'კავშირი: პირდაპირ' : r.via === 'relay' ? 'კავშირი: შუამავალი სერვერით' : 'კავშირს ვეძებ…';
-    el.textContent = v + (NET.mode === 'host' ? '. კოდის გაგზავნის მერე აქ დაბრუნდი: სანამ ეს გვერდი დაკეცილია, ოთახი ჩერდება.' : '');
+    const P = r.paths || { mq: [], direct: false }, rx = r.rx || [];
+    // each way's state and how many messages came from the other phone that way, so a screenshot tells the story
+    const ways = P.mq.map((on, i) => 'სერვერი ' + (i + 1) + ' ' + (on ? '✓' : '✗') + (rx[i] ? ' (' + rx[i] + ')' : '')).join(' · ') + ' · პირდაპირ ' + (P.direct ? '✓' : '✗') + (r.rxD ? ' (' + r.rxD + ')' : '');
+    let warn = '';
+    const relays = P.mq.filter(Boolean).length;
+    if (!relays && !P.direct) warn = 'ამ ტელეფონიდან ვერცერთი გზა ვერ ჩაირთო. სცადე სხვა ინტერნეტი (Wi-Fi ან მობილური) და გვერდის თავიდან ჩატვირთვა.';
+    else if (NET.mode === 'host' && NET.slots.length < 2) warn = 'მეგობრის ტელეფონი ჯერ არ ჩანს. თუ წუთზე მეტხანს ასეა, ორივემ გვერდი თავიდან ჩატვირთეთ.';
+    else if (NET.mode === 'guest' && !NET.gotLobby) warn = 'მასპინძელს ჯერ ვერ ვხედავ, ვუკავშირდები…';
+    if (NET.verBad) warn = 'თქვენ სხვადასხვა ვერსია გაქვთ. ორივემ გვერდი თავიდან ჩატვირთეთ.';
+    el.textContent = v + (warn ? '. ' + warn : NET.mode === 'host' ? '. კოდის გაგზავნის მერე აქ დაბრუნდი: სანამ ეს გვერდი დაკეცილია, ოთახი ჩერდება.' : '') + '\n' + ways + ' · ვერსია ' + (window.IMP_VER || '-');
+    el.style.whiteSpace = 'pre-line';
     el.hidden = false;
+  },
+  // what the screen and graphics chip report, in one short box with a copy button, so a friend can send it
+  diagText() {
+    const L = [];
+    try {
+      L.push('imperia ' + (document.title || '') + ' · ' + new Date().toISOString().slice(0, 16));
+      L.push(navigator.userAgent);
+      L.push('screen ' + screen.width + 'x' + screen.height + ' dpr ' + (window.devicePixelRatio || 1) + ' · canvas ' + R.cv.width + 'x' + R.cv.height + ' · view ' + R.W + 'x' + R.H);
+      L.push('mode ' + MODE + ' · ' + (R.use3d ? '3D' : '2D') + ' · R3 ok ' + (typeof R3 !== 'undefined' && R3.ok) + ' lost ' + (typeof R3 !== 'undefined' && !!R3.lost) + ' blank ' + (typeof R3 !== 'undefined' && !!R3.blank));
+      if (typeof R3 !== 'undefined' && R3.r) L.push('gpu ' + R3.gpu() + ' · probe ' + (R3.pLast || '-') + (R3.shaderErr ? ' · shader: ' + String(R3.shaderErr).slice(0, 200) : ''));
+      else { try { const g = document.createElement('canvas').getContext('webgl'); const ex = g && g.getExtension('WEBGL_debug_renderer_info'); L.push('gpu ' + (g ? (ex ? g.getParameter(ex.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)) : 'no webgl')); } catch (e) { } }
+      L.push('terrain ' + (R.terrain ? (R.terrain.is3d ? '3d' : R.terrain.width + 'x' + R.terrain.height) : 'none') + ' scale ' + R.tScale + ' · 2d probe ' + (R.p2Last || '-') + ' · sprites ' + (typeof SPR !== 'undefined' ? SPR.size + '/' + Math.round(SPR_PX / 1e6) + 'M' : '?'));
+      if (G) L.push('game t ' + Math.round(G.t || 0) + ' ents ' + G.ents.length + ' cam ' + [R.cam.x, R.cam.y, R.cam.z].map(v => Math.round(v * 100) / 100).join(','));
+      if (R.diagNote) L.push('note ' + R.diagNote);
+      const eb = document.getElementById('errBox'); if (eb) L.push(eb.textContent.slice(0, 600));
+    } catch (e) { L.push('diag err ' + e.message); }
+    return L.join('\n');
+  },
+  diag(show) {
+    let b = $('diagBox');
+    if (!show) { if (b) b.remove(); return; }
+    if (!b) {
+      b = document.createElement('div'); b.id = 'diagBox';
+      b.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,92vw);z-index:120;background:rgba(20,16,10,.96);color:#f3e7cc;border:1px solid #a8823d;border-radius:10px;padding:12px;font:13px/1.4 system-ui,sans-serif';
+      b.innerHTML = '<div style="margin-bottom:6px">თამაშის სურათის შემოწმება. ეს ტექსტი დააკოპირე და გამომიგზავნე.</div><textarea readonly style="width:100%;height:150px;font:11px/1.3 monospace;background:#0d0b07;color:#e9dcc0;border:1px solid #5a4824;border-radius:6px"></textarea><div style="display:flex;gap:8px;margin-top:8px;justify-content:flex-end"><button class="btn" id="diagCopy">კოპირება</button><button class="btn" id="diagClose">დახურვა</button></div>';
+      document.body.appendChild(b);
+      $('diagClose').onclick = () => b.remove();
+      $('diagCopy').onclick = () => {
+        const ta = b.querySelector('textarea'), t = ta.value;
+        const ok = () => UI.toast('დაკოპირდა');
+        try { navigator.clipboard.writeText(t).then(ok, () => { ta.select(); document.execCommand('copy'); ok(); }); } catch (e) { try { ta.select(); document.execCommand('copy'); ok(); } catch (e2) { } }
+      };
+    }
+    b.querySelector('textarea').value = this.diagText();
   },
   netBanner(t) { const b = $('netBanner'); if (!b) return; b.textContent = t || ''; b.hidden = !t; },
 
@@ -1037,7 +1081,10 @@ function boot() {
   addEventListener('visibilitychange', () => { if (!document.hidden && NET.mode === 'host' && NET.room && NET.room.p2p) UI.toast(NET.started ? 'დაბრუნდი: თამაში გრძელდება' : 'დაბრუნდი: ოთახი ისევ ღიაა, მეგობრები შემოვლენ'); });
   addEventListener('visibilitychange', () => { if (!document.hidden) return; SAVE.save(); if (MODE === 'sp' && !UI.over && !PAUSED) { PAUSED = true; UI.showScreen('pause'); $('pauseNote').hidden = true; } });
   addEventListener('pagehide', () => SAVE.save());
-  const gfxLabel = () => { $('mGfx').textContent = 'გრაფიკა: ' + (R.use3d ? '3D' : '2D'); };
+  const gfxLabel = () => { const t = 'გრაფიკა: ' + (R.use3d ? '3D' : '2D'); $('mGfx').textContent = t; if ($('pGfx')) $('pGfx').textContent = t; };
+  UI.gfxLabel = gfxLabel;
+  if ($('mDiag')) $('mDiag').onclick = () => UI.diag(true);
+  if ($('pDiag')) $('pDiag').onclick = () => UI.diag(true);
   gfxLabel();
   $('mGfx').onclick = () => {
     const to3d = !R.use3d;
@@ -1046,8 +1093,10 @@ function boot() {
     if (to3d && !R.use3d) UI.toast('ამ მოწყობილობაზე 3D ვერ ჩაირთო');
     try { localStorage.setItem('imp-gfx', R.use3d ? '3d' : '2d'); } catch (e) { }
     const c3 = document.getElementById('cv3'); if (c3) c3.style.display = R.use3d ? '' : 'none';
+    if (typeof R3 !== 'undefined') { R3.blank = false; R3.pFlat = 0; R3.pAge = 0; } R.p2Done = false; R.p2Flat = 0; R.p2Age = 0;
     R.terrain = null; if (G) R.buildTerrain(); R.resize(); gfxLabel();
   };
+  if ($('pGfx')) $('pGfx').onclick = () => $('mGfx').onclick();
   $('mCont').onclick = () => { SND.init(); SAVE.load(); };
   SAVE.menu();
   try { if (MODE === 'demo') SAVE.resumeLive(); } catch (e) { }
@@ -1084,4 +1133,5 @@ function boot() {
   };
   requestAnimationFrame(loop);
 }
-try { boot(); } catch (e) { showErr(e); }
+try { boot(); window.__booted = true; } catch (e) { showErr(e); }
+try { const ln = document.getElementById('loadNote'); if (ln) ln.remove(); } catch (e) { }

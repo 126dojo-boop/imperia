@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ka">
 <head>
+<meta http-equiv="Cache-Control" content="no-cache">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>იმპერია</title>
@@ -117,8 +118,20 @@ input:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:
 #lobbyWarn{background:rgba(220,70,50,.18);border:1px solid rgba(230,90,70,.6);border-radius:10px;padding:8px 10px;margin:6px 0;text-align:left}#mpNo p{margin:6px 0;text-align:left}
 #netBanner{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:60;background:rgba(30,20,12,.92);color:#f3e6c4;border:1px solid #c9a24a;border-radius:10px;padding:8px 12px;font-size:14px;max-width:92vw;text-align:center}
 </style>
+<script>
+(function(){window.IMP_VER='2bdbe191';var E=window.__bootErr=[];
+addEventListener('error',function(e){var t=e.target;if(t&&t.src&&t!==window)E.push('ფაილი ვერ ჩაიტვირთა: '+String(t.src).split('/').pop());else E.push((e.message||'error')+' '+String(e.filename||'').split('/').pop()+':'+(e.lineno||''));if(!window.__booted)setTimeout(show,300);},true);
+function show(){if(window.__booted||document.getElementById('bootFail'))return;var d=document.createElement('div');d.id='bootFail';d.style.cssText='position:fixed;inset:0;z-index:200;background:#120e08;color:#f3e7cc;font:15px/1.45 system-ui,sans-serif;padding:20px;overflow:auto';
+var txt='imperia 2bdbe191'+'\n'+navigator.userAgent+'\n'+(E.length?E.join('\n'):'ჩატვირთვა 25 წამზე მეტხანს გაგრძელდა');
+d.innerHTML='<b>თამაში ვერ ჩაირთო.</b><p>ჯერ „თავიდან ჩატვირთვა“ სცადე. თუ ისევ ასეა, ტექსტი დააკოპირე და გამომიგზავნე.</p><textarea readonly style="width:100%;height:120px;font:12px monospace;background:#000;color:#e9dcc0"></textarea><p><button id="bfR" style="font-size:16px;padding:8px 14px">თავიდან ჩატვირთვა</button> <button id="bfC" style="font-size:16px;padding:8px 14px">კოპირება</button></p>';
+document.body.appendChild(d);var ta=d.querySelector('textarea');ta.value=txt;
+document.getElementById('bfR').onclick=function(){location.reload();};
+document.getElementById('bfC').onclick=function(){try{navigator.clipboard.writeText(txt);}catch(x){ta.select();document.execCommand('copy');}};}
+setTimeout(show,25000);})();
+</script>
 </head>
 <body>
+<div id="loadNote" style="position:fixed;left:0;right:0;bottom:18px;text-align:center;z-index:150;color:#e9d9b0;font:15px system-ui,sans-serif;pointer-events:none">იტვირთება…</div>
 <div id="game">
   <canvas id="cv"></canvas>
   <div id="netBanner" hidden></div>
@@ -160,6 +173,7 @@ input:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:
       <button id="mHelp" class="mbtn small">როგორ ვითამაშო</button>
       <button class="mbtn small sndBtn">ხმა: ჩართული</button>
       <button id="mGfx" class="mbtn small">გრაფიკა: 3D</button>
+      <button id="mDiag" class="mbtn small">სურათი არ ჩანს?</button>
     </div>
     <div id="spSetup" class="screen panel" hidden>
       <h2>თამაში კომპიუტერთან</h2>
@@ -267,6 +281,8 @@ input:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:
       <p id="pauseNote" class="note">ონლაინ თამაში არ ჩერდება.</p>
       <button id="pResume" class="mbtn main">გაგრძელება</button>
       <button class="mbtn small sndBtn">ხმა: ჩართული</button>
+      <button id="pGfx" class="mbtn small">გრაფიკა: 3D</button>
+      <button id="pDiag" class="mbtn small">სურათი არ ჩანს?</button>
       <button id="pQuit" class="mbtn small">მთავარ მენიუში გასვლა</button>
     </div>
     <div id="over" class="screen panel" hidden>
@@ -282,17 +298,17 @@ input:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:
     <button id="rotOk" class="mbtn small" style="width:200px">ასე გაგრძელება</button>
   </div>
 </div>
-<script src="data.js"></script>
-<script src="sim.js"></script>
-<script src="ai.js"></script>
-<script src="sprites.js"></script>
-<script src="three.min.js"></script>
-<script src="render3d.js"></script>
-<script src="render.js"></script>
-<script src="peerjs.min.js"></script>
-<script src="mqtt.min.js"></script>
-<script src="netlink.js"></script>
-<script src="net.js"></script>
-<script src="ui.js"></script>
+<script defer src="data.js?v=2bdbe191"></script>
+<script defer src="sim.js?v=2bdbe191"></script>
+<script defer src="ai.js?v=2bdbe191"></script>
+<script defer src="sprites.js?v=2bdbe191"></script>
+<script defer src="three.min.js?v=2bdbe191"></script>
+<script defer src="render3d.js?v=2bdbe191"></script>
+<script defer src="render.js?v=2bdbe191"></script>
+<script defer src="peerjs.min.js?v=2bdbe191"></script>
+<script defer src="mqtt.min.js?v=2bdbe191"></script>
+<script defer src="netlink.js?v=2bdbe191"></script>
+<script defer src="net.js?v=2bdbe191"></script>
+<script defer src="ui.js?v=2bdbe191"></script>
 </body>
 </html>

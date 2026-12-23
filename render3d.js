@@ -28,6 +28,7 @@ const R3 = {
   // shared by the browser and the test harness
   setup(r, cv) {
     this.r = r; this.cv = cv;
+    try { if (r.debug) r.debug.onShaderError = (gl, prog, vs, fs) => { this.shaderErr = (gl.getShaderInfoLog(vs) || '') + (gl.getShaderInfoLog(fs) || '') + (gl.getProgramInfoLog(prog) || '') || 'shader'; }; } catch (e) { }
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
     if ('outputColorSpace' in r) r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.95;
@@ -1240,8 +1241,34 @@ const R3 = {
     this.syncBuildings(); this.syncUnits(); this.syncProj(); this.syncGhost();
     this.placeCamera();
     this.r.render(this.scene, this.cam);
+    this.probe(dt);
     // fall back to cheaper settings if the phone struggles
     if (dt > 0) { this.fps = this.fps * 0.95 + (1 / dt) * 0.05; if (this.fps < 32) { if ((this.slow += dt) > 4 && this.q > 0) { this.q--; this.slow = 0; this.degrade(); } } else this.slow = 0; }
+  },
+  // some phones run WebGL but draw nothing (a shader that fails on their graphics chip): look at a few pixels
+  // right after drawing, and if the picture stays one flat colour, tell the 2D view to take over
+  probe(dt) {
+    this.pT = (this.pT || 0) - dt; this.pAge = (this.pAge || 0) + dt;
+    if (this.pT > 0 || this.blank) return;
+    this.pT = this.pAge < 30 ? 1 : 6;
+    try {
+      const gl = this.r.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+      if (!w || !h) return;
+      const px = new Uint8Array(4); let lo = [255, 255, 255], hi = [0, 0, 0], n = 0;
+      for (let j = 1; j <= 3; j++) for (let i = 1; i <= 5; i++) {
+        gl.readPixels(Math.floor(w * i / 6), Math.floor(h * j / 4), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], px[k]); hi[k] = Math.max(hi[k], px[k]); } n++;
+      }
+      const flat = hi[0] - lo[0] < 5 && hi[1] - lo[1] < 5 && hi[2] - lo[2] < 5;
+      this.pLast = lo.join(',') + '..' + hi.join(',');
+      this.pFlat = flat ? (this.pFlat || 0) + 1 : 0;
+      if (this.pFlat >= 3 || this.shaderErr) this.blank = true;
+    } catch (e) { this.pLast = 'err ' + (e.message || e); }
+  },
+  gpu() {
+    try { const gl = this.r.getContext(), ex = gl.getExtension('WEBGL_debug_renderer_info');
+      return (ex ? gl.getParameter(ex.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) + ' · max ' + gl.getParameter(gl.MAX_TEXTURE_SIZE) + ' · webgl' + (this.r.capabilities && this.r.capabilities.isWebGL2 ? 2 : 1);
+    } catch (e) { return '?'; }
   },
   degrade() {
     if (this.q === 0) { this.sun.shadow.mapSize.set(1024, 1024); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } this.r.setPixelRatio(1); }

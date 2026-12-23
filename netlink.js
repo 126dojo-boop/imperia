@@ -10,7 +10,7 @@
 const P2P = {
   p2p: true,
   PRE: 'imperia-v1-',
-  BROKERS: ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'],
+  BROKERS: ['wss://mqtt.eclipseprojects.io:443/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'], // the first on the usual web port, for networks that block the others
   peerOpts() { return { debug: 0, config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] } }; },
   join(name, opt) {
     if (typeof mqtt === 'undefined' && typeof Peer === 'undefined') return Promise.reject(new Error('nolib'));
@@ -22,12 +22,13 @@ const P2P = {
       const subs = {}, lost = new Set(), me = Math.random().toString(36).slice(2, 10), topic = 'imperia/v1/' + code;
       const seen = new Map(); // sender -> {hi, set}: a message that came both ways is used once
       let seq = 0, done = false, closed = false, downSince = 0, lostT = null;
-      const r = { reconnecting: false, via: '' };
+      const r = { reconnecting: false, via: '', rx: [], rxD: 0, paths: null };
       const conns = new Set(); let peer = null, conn = null, retryT = null;
       const mq = [];
       const status = () => {
         const relay = mq.some(c => c && c.connected), direct = host ? conns.size > 0 : !!(conn && conn.open);
         r.via = relay && direct ? 'both' : relay ? 'relay' : direct ? 'direct' : '';
+        r.paths = { mq: mq.map(c => !!(c && c.connected)), direct, broker: !!(peer && peer.open) };
         const up = relay || direct || (host && peer && peer.open);
         if (up) { downSince = 0; r.reconnecting = false; if (!done) { done = true; clearTimeout(t0); res(r); } }
         else if (done && !closed) { if (!downSince) downSince = Date.now(); r.reconnecting = true; }
@@ -41,7 +42,8 @@ const P2P = {
         if (k.set.size > 800) for (const s of k.set) { if (s < k.hi - 400) k.set.delete(s); }
         return true;
       };
-      const got = (env, from) => {
+      const got = (env, from, i) => {
+        if (env && typeof env.f === 'string' && env.f !== me) { if (i >= 0) r.rx[i] = (r.rx[i] || 0) + 1; else r.rxD++; }
         if (!fresh(env)) return;
         deliver(env, false);
         if (host) for (const c of conns) if (c !== from && c.open) try { c.send(env); } catch (e) { } // the host passes direct messages on to the other phones
@@ -53,7 +55,7 @@ const P2P = {
         try {
           const c = mqtt.connect(url, { clientId: 'imp_' + me + '_' + i, clean: true, keepalive: 20, reconnectPeriod: 2500, connectTimeout: 10000, protocolVersion: 4, timerVariant: 'native' });
           c.on('connect', () => { c.subscribe(topic, { qos: 0 }); status(); });
-          c.on('message', (t, buf) => { let env; try { env = JSON.parse(typeof buf === 'string' ? buf : new TextDecoder().decode(buf)); } catch (e) { return; } got(env, null); });
+          c.on('message', (t, buf) => { let env; try { env = JSON.parse(typeof buf === 'string' ? buf : new TextDecoder().decode(buf)); } catch (e) { return; } got(env, null, i); });
           for (const ev of ['close', 'offline', 'error']) c.on(ev, () => status());
           mq[i] = c;
         } catch (e) { }
@@ -62,7 +64,7 @@ const P2P = {
       const hubId = this.PRE + code;
       const watch = c => {
         c.on('open', () => { if (host) conns.add(c); else conn = c; status(); });
-        c.on('data', raw => { let env = raw; if (typeof raw === 'string') { try { env = JSON.parse(raw); } catch (e) { return; } } got(env, c); });
+        c.on('data', raw => { let env = raw; if (typeof raw === 'string') { try { env = JSON.parse(raw); } catch (e) { return; } } got(env, c, -1); });
         const gone = () => { conns.delete(c); if (conn === c) conn = null; status(); if (!host && !closed) retryDirect(); };
         c.on('close', gone); c.on('error', gone);
       };
