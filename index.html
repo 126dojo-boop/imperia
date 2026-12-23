@@ -115,11 +115,13 @@ input:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:
 @media (max-width:760px){.rs{min-width:44px;padding:0 3px}#epoch{display:none}.tb{padding:0 6px}}
 @media (prefers-reduced-motion:reduce){.toast{transition:none}}
 #lobbyWarn{background:rgba(220,70,50,.18);border:1px solid rgba(230,90,70,.6);border-radius:10px;padding:8px 10px;margin:6px 0;text-align:left}#mpNo p{margin:6px 0;text-align:left}
+#netBanner{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:60;background:rgba(30,20,12,.92);color:#f3e6c4;border:1px solid #c9a24a;border-radius:10px;padding:8px 12px;font-size:14px;max-width:92vw;text-align:center}
 </style>
 </head>
 <body>
 <div id="game">
   <canvas id="cv"></canvas>
+  <div id="netBanner" hidden></div>
   <div id="hud" hidden>
     <div id="top" class="panel">
       <i id="playerTag"></i>
@@ -205,6 +207,7 @@ input:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:
       <div class="row"><label>სიჩქარე</label><select id="lbSpd"></select></div>
       <div id="lobbyHost"><button id="lobbyAI" class="mbtn small">კომპიუტერის დამატება</button><button id="lobbyStart" class="mbtn main">თამაშის დაწყება</button></div>
       <p id="lobbyGuest" class="note">ელოდება მასპინძელს, რომ დაიწყოს…</p>
+      <p id="lobbyVia" class="note" hidden></p>
       <button class="mbtn small" data-back="menu">გასვლა</button>
     </div>
     <div id="help" class="screen panel" hidden>
@@ -286,7 +289,8 @@ input:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:
 <script src="three.min.js"></script>
 <script src="render3d.js"></script>
 <script src="render.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="peerjs.min.js"></script>
+<script src="mqtt.min.js"></script>
 <script src="netlink.js"></script>
 <script src="net.js"></script>
 <script src="ui.js"></script>

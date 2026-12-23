@@ -36,6 +36,7 @@ const NET = {
       try { await this.open(this.code, true); break; } catch (e) { if (!(e && e.message === 'taken') || k >= 4) throw e; }
     }
     this.mode = 'host'; this.started = false; this.name = name; this.refused = false; UI.netWarn(null);
+    clearInterval(this.viaT); this.viaT = setInterval(() => { if (this.mode === 'sp') { clearInterval(this.viaT); return; } UI.lobbyVia(); }, 1500);
     this.slots = [{ name, n: this.nonce, ai: false }];
     this.on('hello', m => this.onHello(m));
     this.on('cmd', m => this.onCmd(m));
@@ -129,6 +130,8 @@ const NET = {
     try { sessionStorage.setItem('imp-code', this.code); } catch (e) { }
     this.mode = 'guest'; this.name = name; this.started = false; this.slots = []; this.lastSt = performance.now(); this.refused = false; this.gotLobby = false;
     clearTimeout(this.waitT); this.waitT = setTimeout(() => { if (this.mode === 'guest' && !this.gotLobby && !this.refused) UI.netWarn('silent'); }, 9000);
+    clearTimeout(this.giveT); this.giveT = setTimeout(() => { if (this.mode === 'guest' && !this.gotLobby && !this.started) { this.leave(); UI.showScreen('mpMenu'); UI.toast('ოთახი ' + this.code + ' 45 წამში არ გამოგვეხმაურა. შეამოწმე კოდი და სთხოვე მასპინძელს, ოთახის გვერდი ღია ჰქონდეს, მერე თავიდან სცადე'); } }, 45000);
+    clearInterval(this.viaT); this.viaT = setInterval(() => { if (this.mode === 'sp') { clearInterval(this.viaT); return; } UI.lobbyVia(); }, 1500);
     this.on('lobby', m => { if (this.started || m.isMe && m.sameTab) return; const d = m.data; if (!d || !Array.isArray(d.slots)) return; if (!this.gotLobby) { this.gotLobby = true; UI.netWarn(null); } this.slots = d.slots.slice(0, 4).map(s => ({ name: String(s.name || '').slice(0, 16), n: String(s.n || ''), ai: !!s.ai, diff: clamp(s.diff | 0, 0, 2) })); if (d.ep) { $('lbE0').value = clamp(d.ep.e0 | 0, 0, 5); $('lbE1').value = clamp(d.ep.emax | 0, 0, 5); $('lbRes').value = clamp(d.ep.res | 0, 0, 3); $('lbPop').value = clamp(d.ep.pop == null ? 2 : d.ep.pop | 0, 0, 4); $('lbTw').value = clamp(d.ep.tw | 0, 0, 4); $('lbSpd').value = clamp(d.ep.spd == null ? 1 : d.ep.spd | 0, 0, 2); $('lbMap').value = clamp(d.ep.map | 0, 0, MAPS.length - 1); } UI.renderLobby(); });
     this.on('start', m => this.onStart(m.data));
     this.on('st', m => this.onSt(m.data));
@@ -142,7 +145,7 @@ const NET = {
   },
   leave() {
     if (this.mode === 'guest' && !this.started) this.emit('bye', { n: this.nonce });
-    clearInterval(this.helloT); clearInterval(this.lobbyT); clearTimeout(this.waitT);
+    clearInterval(this.helloT); clearInterval(this.lobbyT); clearTimeout(this.waitT); clearTimeout(this.giveT); clearInterval(this.viaT); UI.netBanner('');
     for (const u of this.listeners) try { u(); } catch (e) { }
     this.listeners = [];
     if (this.r) { this.r.leave().catch(() => { }); this.r = null; }
@@ -266,7 +269,13 @@ const NET = {
       if (p.t >= p.dur) { G.proj.splice(i, 1); if (p.splash) FX.boom(p.tx, p.ty, p.kind); else FX.hit(p.tx, p.ty, p.kind); }
     }
     G.t += dt;
-    if (now - this.lastSt > 6000 && !(this.r && this.r.reconnecting)) UI.netLost(); // on the own site a dropped connection gets a minute to come back
+    // nothing from the host for a while: on the own site wait for it (its page may be folded away for a moment), elsewhere end the game
+    const quiet = now - this.lastSt;
+    if (this.room && this.room.p2p) {
+      if (quiet > 120000) { UI.netBanner(''); UI.netLost(); }
+      else if (quiet > 5000) UI.netBanner('მასპინძლისგან კავშირი შეწყდა. ალბათ თამაში დაკეცა ან ინტერნეტი გაუწყდა. ველოდებით ' + Math.ceil((120000 - quiet) / 1000) + ' წამი…');
+      else UI.netBanner('');
+    } else if (quiet > 6000) UI.netLost();
   },
   send(c) { this.emit('cmd', { n: this.nonce, c }); },
 };

@@ -597,7 +597,18 @@ const UI = {
     $('lbE0').disabled = $('lbE1').disabled = $('lbRes').disabled = $('lbPop').disabled = $('lbTw').disabled = $('lbSpd').disabled = $('lbMap').disabled = !isHost;
     $('lobbyGuest').hidden = isHost;
     $('lobbyStart').disabled = NET.slots.length < 2;
+    this.lobbyVia();
   },
+  // on the own site: which way the phones are linked, and what to keep in mind
+  lobbyVia() {
+    const el = $('lobbyVia'); if (!el) return;
+    const r = NET.r, p2p = NET.room && NET.room.p2p;
+    if (!p2p || !r) { el.hidden = true; return; }
+    const v = r.via === 'both' || r.via === 'direct' ? 'კავშირი: პირდაპირ' : r.via === 'relay' ? 'კავშირი: შუამავალი სერვერით' : 'კავშირს ვეძებ…';
+    el.textContent = v + (NET.mode === 'host' ? '. კოდის გაგზავნის მერე აქ დაბრუნდი: სანამ ეს გვერდი დაკეცილია, ოთახი ჩერდება.' : '');
+    el.hidden = false;
+  },
+  netBanner(t) { const b = $('netBanner'); if (!b) return; b.textContent = t || ''; b.hidden = !t; },
 
   // ---------- start ----------
   startGame(mode, seed, cfg, pid, opt) {
@@ -1023,6 +1034,7 @@ function boot() {
   startDemo();
   let last = performance.now(), acc = 0, hudT = 0, demoT = 0, saveT = 10;
   // minimised or switched away: save, and a single-player game waits paused until the player comes back
+  addEventListener('visibilitychange', () => { if (!document.hidden && NET.mode === 'host' && NET.room && NET.room.p2p) UI.toast(NET.started ? 'დაბრუნდი: თამაში გრძელდება' : 'დაბრუნდი: ოთახი ისევ ღიაა, მეგობრები შემოვლენ'); });
   addEventListener('visibilitychange', () => { if (!document.hidden) return; SAVE.save(); if (MODE === 'sp' && !UI.over && !PAUSED) { PAUSED = true; UI.showScreen('pause'); $('pauseNote').hidden = true; } });
   addEventListener('pagehide', () => SAVE.save());
   const gfxLabel = () => { $('mGfx').textContent = 'გრაფიკა: ' + (R.use3d ? '3D' : '2D'); };
