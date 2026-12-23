@@ -77,6 +77,11 @@ const UI = {
   onBuilt(b, up) { if (MODE !== 'demo' && b.o === R.pid) { this.toast(up ? 'კოშკი განვითარდა: ' + TOWER_UP[b.lv].n : BT[b.t].n + ' აშენდა'); this.sig = ''; } },
   onUpgrade(b) { if (MODE !== 'demo' && b.o === R.pid) { this.toast('საწყობი ქალაქის ცენტრად იქცა!', 'big'); SND.play('epoch'); this.sig = ''; } },
   onConvert(t, o) { if (MODE === 'demo') return; if (o === R.pid) this.toast('მტრის ერთეული შენკენ გადმოვიდა'); else if (t.o !== R.pid && this.selSet.has(t.id)) this.setSel(this.sel.filter(i => i !== t.id)); this.sig = ''; },
+  onWonderStart(o) {
+    if (MODE === 'demo' || !G || !G.players[o]) return;
+    if (o === R.pid) this.toast('საოცრების შენება დაიწყო. მეტოქეებს ეს ეცნობათ');
+    else { this.toast(G.players[o].name + '-მა საოცრების შენება დაიწყო!', 'alert'); SND.play('epoch'); }
+  },
   onTrained(u) { if (MODE !== 'demo' && u.o === R.pid) SND.play('trained'); },
   // what keeps a person out of the room, in plain words
   netWarn(k) {
@@ -89,7 +94,24 @@ const UI = {
     el.hidden = false;
   },
   netLost() {
-    if (MODE === 'guest' && !this.over) { this.over = true; this.showScreen('over'); $('overTitle').textContent = 'კავშირი გაწყდა'; $('overText').textContent = 'ოთახის მასპინძელთან კავშირი დაიკარგა.'; $('overStats').innerHTML = ''; }
+    if (MODE !== 'guest' || this.over) return;
+    // the host already sent the results: the game ended, its page just closed
+    if (NET.stats && NET.stats.fin) { this.guestOver(NET.stats); return; }
+    this.over = true; this.showScreen('over'); $('overTitle').textContent = 'კავშირი გაწყდა'; $('overText').textContent = 'ოთახის მასპინძელთან კავშირი დაიკარგა.';
+    if (NET.stats && typeof STATS !== 'undefined') STATS.show(NET.stats); else $('overStats').innerHTML = '';
+  },
+  // the host says the game is over: take who is still standing from it and show this phone's own result
+  guestOver(d) {
+    if (MODE !== 'guest' || !G) return;
+    (d.p || []).forEach((q, i) => { const p = G.players[i]; if (p && p.alive && q && !q.a) { p.alive = false; this.onDefeat(i); } });
+    if (this.over) { if (typeof STATS !== 'undefined') STATS.show(d); return; }
+    const me = G.players[R.pid];
+    if (me && !me.alive) { this.gameOver(false); return; }
+    if (G.players.every((q, i) => i === R.pid || !q.alive)) { this.gameOver(true); return; }
+    // the host lost while others still play: its page ran the game, so the game ends here too
+    this.over = true; this.showScreen('over'); SND.play('victory');
+    $('overTitle').textContent = 'თამაში დასრულდა'; $('overText').textContent = 'მასპინძელი დამარცხდა, ამიტომ თამაში აქ მთავრდება.';
+    if (typeof STATS !== 'undefined') STATS.show(d);
   },
   gameOver(win) {
     if (this.over) return; this.over = true;
@@ -101,7 +123,11 @@ const UI = {
     $('overText').textContent = win ? 'შენმა იმპერიამ ყველა მეტოქე დაამარცხა.' : 'შენი ქალაქის ცენტრი დაეცა.';
     if (MODE === 'guest') { if (NET.stats) STATS.show(NET.stats); else $('overStats').innerHTML = '<p class="note">სტატისტიკა მასპინძლისგან მოდის…</p>'; }
     else STATS.show(statsPack());
-    if (MODE === 'host') NET.emit('over', statsPack());
+    if (MODE === 'host') {
+      // send the results now and again for a minute, so a phone that missed one message still gets them
+      const send = () => { const d = statsPack(); d.fin = 1; NET.emit('over', d); };
+      send(); clearInterval(NET.overT); let n = 0; NET.overT = setInterval(() => { if (MODE !== 'host' || ++n > 30) { clearInterval(NET.overT); return; } send(); }, 2000);
+    }
   },
 
   // ---------- HUD ----------
@@ -236,14 +262,16 @@ const UI = {
             else if (nx) ch += this.btn('tup', null, 'განვითარება: ' + nx.n, nx.ep > p.e ? 'საჭიროა: ' + EPOCHS[nx.ep].n : costStr(nx.cost) + ` · მანძილი +${nx.rng}, ძალა x${nx.dmg}`, nx.ep <= p.e && canPay(p, nx.cost), '', 'u');
           }
           const gn = e.gar ? e.gar.length : (e.garN || 0);
+          if ((e.t === 'farm' || e.t === 'store') && e.done && e.o === R.pid && gn < 50) ch += this.btn('gin', null, 'ჩასახლება', 'ახლომახლო 5 უსაქმური მუშა შევა. ' + (e.t === 'farm' ? '5-ზე საკვები x1.25, 15-ზე x1.5, 50-ზე x2' : '50-ზე ქალაქის ცენტრად იქცევა'), true, `data-b="${e.id}"`);
+          if (e.t === 'farm' && e.done && e.o === R.pid) { const miss = 8 - (e.plots || []).length; ch += this.btn('sow', null, 'დათესვა', miss > 0 ? 'ცარიელ ნაკვეთებს ხელახლა დათესავს, თითო 10 ხე' : 'ყველა ნაკვეთი დათესილია', miss > 0 && canPay(p, { wood: 10 }), `data-b="${e.id}"`); }
           if ((e.t === 'farm' || e.t === 'tc') && e.done && gn) ch += this.btn('ungar', null, 'მუშების გამოყვანა', gn + ' მუშა გამოვა', true, '', 'u');
           if (e.t === 'store' && e.done) {
             if (gn >= 5) ch += this.btn('train', iconURL('u', 'wrk' + p.e, ci), UT['wrk' + p.e].n, costStr(UT['wrk' + p.e].cost), canPay(p, UT['wrk' + p.e].cost), 'data-r="wrk"', 'w');
             if (gn) ch += this.btn('ungar', null, 'მუშების გამოყვანა', gn + ' მუშა გამოვა', true, '', 'u');
             if (e.q.length) ch += '<span class="sep"></span>' + e.q.map((k, i) => `<button class="qi" data-act="cq" data-i="${i}" aria-label="გაუქმება"><img src="${iconURL('u', k, ci)}" alt="">${i === 0 ? '<i id="qProg"></i>' : ''}</button>`).join('');
           }
-          if (e.t === 'wall' && e.o === R.pid) ch += this.btn('toGate', null, 'ჭიშკრად გადაქცევა', costStr(BT.gate.cost), canPay(p, BT.gate.cost), `data-b="${e.id}"`, 'g');
-          if (e.t === 'gate' && e.o === R.pid) ch += this.btn('toWall', null, 'კედლად დაბრუნება', 'უფასოდ', true, `data-b="${e.id}"`);
+          if (e.t === 'wall' && e.o === R.pid) { const gn = gateGroup(e, 'wall').length, gc = {}; for (const k in BT.gate.cost) gc[k] = BT.gate.cost[k] * gn; ch += this.btn('toGate', null, 'ჭიშკრად გადაქცევა', gn + ' უჯრა · ' + costStr(gc), canPay(p, gc), `data-b="${e.id}"`, 'g'); }
+          if (e.t === 'gate' && e.o === R.pid) { const lk = e.lk || e.lkN; ch += this.btn('gLock', null, lk ? 'ჭიშკრის გაღება' : 'ჭიშკრის დაკეტვა', lk ? 'ახლა დაკეტილია: არავისთვის იღება' : 'ახლა იღება შენს ჯარზე, მტერზე არა', true, `data-b="${e.id}"`); ch += this.btn('toWall', null, 'კედლად დაბრუნება', 'უფასოდ', true, `data-b="${e.id}"`); }
           ch += this.btn('sgrp', null, 'ჯგუფის შენახვა', 'მონიშნულები ინახება ნომრით, ქვემოთ', true);
           if (e.t !== 'tc') ch += '<span class="sep"></span>' + this.btn('del', null, 'დანგრევა', 'ორჯერ დააჭირე', true, `data-b="${e.id}"`);
         }
@@ -360,6 +388,9 @@ const UI = {
       case 'cadv': this.issue({ a: 'cadv' }); break;
       case 'toGate': { const w = G.m.get(+b.dataset.b); if (!w) break; if (!canPay(G.players[R.pid], BT.gate.cost)) { this.toast('არ გყოფნის: ' + this.missing(G.players[R.pid], BT.gate.cost)); break; } this.issue({ a: 'tg', b: w.id }); this.sig = ''; break; }
       case 'toWall': this.issue({ a: 'tw', b: +b.dataset.b }); this.sig = ''; break;
+      case 'gLock': { const g = G.m.get(+b.dataset.b); this.issue({ a: 'gl', b: +b.dataset.b }); if (g && MODE === 'guest') g.lkN = !(g.lk || g.lkN); this.toast(g && (g.lk || g.lkN) ? 'ჭიშკარი იღება' : 'ჭიშკარი დაიკეტა'); this.sig = ''; break; }
+      case 'gin': { const f = G.m.get(+b.dataset.b); this.issue({ a: 'gin', b: +b.dataset.b }); const n = f ? G.ents.filter(u => u.k === 1 && u.o === R.pid && UT[u.t].role === 'wrk' && u.st === 'idle' && dist(u.x, u.y, f.x + f.s / 2, f.y + f.s / 2) < 20).length : 0; this.toast(n ? 'მუშები ჩასახლდებიან: ' + Math.min(5, n) : 'ახლოს უსაქმური მუშა არ არის. მონიშნე მუშები და შენობას დააჭირე'); this.sig = ''; break; }
+      case 'sow': this.issue({ a: 'sow', b: +b.dataset.b }); this.toast('ცარიელი ნაკვეთები ითესება'); this.sig = ''; break;
       case 'del': {
         if (this.delArm === +b.dataset.b && performance.now() - this.delT < 2500) { this.issue({ a: 'del', b: +b.dataset.b }); this.setSel([]); this.delArm = null; }
         else { this.delArm = +b.dataset.b; this.delT = performance.now(); this.toast('კიდევ ერთხელ დააჭირე დასანგრევად'); }
@@ -1118,7 +1149,7 @@ function boot() {
         }
         if (n >= 6) acc = 0;
         if (MODE === 'host') NET.hostTick(dt);
-      }
+      } else if (MODE === 'host' && UI.over) NET.hostTick(dt);
       if (MODE === 'demo') {
         demoT -= dt;
         if (demoT <= 0) { demoT = 9; const us = G.ents.filter(e => e.k === 1 && UT[e.t].role !== 'wrk'); const t = us.length ? us[Math.floor(Math.random() * us.length)] : G.ents[Math.floor(Math.random() * G.ents.length)]; if (t) R.demoTarget = entCenter(t); }

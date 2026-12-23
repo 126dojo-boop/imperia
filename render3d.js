@@ -348,175 +348,757 @@ const R3 = {
     const pad = (r, c) => box(r * 2, 0.04, r * 2, 0, 0, 0, c || (e >= 4 ? '#8c9096' : '#8a7356'), 0.1);
     const crate = (x, z, sz) => box(sz, sz, sz, x, 0, z, '#9a7442', 0.15);
     const barrel = (x, z) => cyl(0.08, 0.08, 0.2, x, 0, z, '#7a5232', 10);
+    // ---- architectural parts: the model's front (+z) and right (+x) sides face the camera ----
+    const R90 = Math.PI / 2, PI = Math.PI, W0 = st.wl, R0 = st.rl;
+    const glass = ['#2a1d12', '#2a1d12', '#2a1d12', '#33465a', '#3f6078', '#7ff0ff'][e], dark = e === 5 ? '#22323c' : '#24170c';
+    const WOOD = '#8a6238', WOODD = '#5e3f22', THATCH = '#cfae62', STONE = '#a29b8e', STONEL = '#c4bdae', PLASTER = '#eee4cf', BRICK = '#a5533a', STEEL = '#8d969e', STEELD = '#5d666e', CONC = '#b9b6ae', WHITE = '#eef3f8', CYAN = '#57e8ff', GOLD = '#e8c048', COPPER = '#5f9a86';
+    const add = (g2, m, c, sh2) => P.push({ g: g2, m, c, sh: sh2 == null ? 0.05 : sh2 });
+    const nrm = ry => [Math.sin(ry || 0), Math.cos(ry || 0)];
+    const shaft = (r1, r2, h, x, y, z, c, seg) => add(new THREE.CylinderGeometry(r1, r2, h, seg || 8, 1, true), M(x, y + h / 2, z), c, 0.04);
+    const roofG = (w, d, h, r) => { // hip roof: r = ridge length / w (1 = gable, 0 = pyramid); ridge along x
+      const x = w / 2, z = d / 2, rx = x * r, A = [-x, 0, -z], B = [x, 0, -z], C = [x, 0, z], D = [-x, 0, z], R1 = [-rx, h, 0], R2 = [rx, h, 0];
+      const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute([D, C, R2, D, R2, R1, B, A, R1, B, R1, R2, C, B, R2, A, D, R1].flat(), 3)); g2.computeVertexNormals(); return g2;
+    };
+    const roof = (w, d, h, x, y, z, c, r, ry) => add(roofG(w, d, h, r == null ? 1 : r), M(x, y, z, 0, ry || 0, 0), c, 0.07);
+    const hipR = (w, d, h, x, y, z, c) => w >= d ? roof(w, d, h, x, y, z, c, (w - d) / w) : roof(d, w, h, x, y, z, c, (d - w) / d, R90);
+    const frus = (w, d, h, k, x, y, z, c, sh2) => { const g2 = new THREE.CylinderGeometry(Math.SQRT1_2 * k, Math.SQRT1_2, 1, 4, 1); g2.rotateY(PI / 4); add(g2, M(x, y + h / 2, z, 0, 0, 0, w, h, d), c, sh2 == null ? 0.06 : sh2); };
+    const lathe = (pts, x, y, z, c, seg, sh2) => add(new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), seg || 8), M(x, y, z), c, sh2 == null ? 0.04 : sh2);
+    const ext = (pts, dep, x, y, z, ry, c, sh2) => { const g2 = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], p[1]))), { depth: dep, bevelEnabled: false, curveSegments: 1 }); g2.translate(0, 0, -dep / 2); add(g2, M(x, y, z, 0, ry || 0, 0), c, sh2 == null ? 0.05 : sh2); };
+    const ball = (r, x, y, z, c, seg) => add(new THREE.SphereGeometry(r, seg || 8, Math.max(4, (seg || 8) - 2)), M(x, y, z), c, 0);
+    const torus = (R, r, x, y, z, c, seg) => add(new THREE.TorusGeometry(R, r, 4, seg || 16), M(x, y, z, R90, 0, 0), c, 0);
+    const arcG = (r, d, seg) => { const g2 = new THREE.CylinderGeometry(r, r, d, seg || 8, 1, false, -R90, PI); g2.rotateX(-R90); return g2; }; // half disc above, axis along z
+    const vault = (r, len, x, y, z, ry, c, seg) => add(arcG(r, len, seg), M(x, y, z, 0, ry || 0, 0), c, 0.05);
+    const arch = (x, y, z, w, h, d, ry, c) => { const r = w / 2, hh = Math.max(0.01, h - r); add(new THREE.BoxGeometry(w, hh, d), M(x, y + hh / 2, z, 0, ry || 0, 0), c, 0); add(arcG(r, d, 6), M(x, y + hh, z, 0, ry || 0, 0), c, 0); };
+    const adoor = (x, z, w, h, ry, fr, y) => { const [nx, nz] = nrm(ry); y = y || 0; if (fr) arch(x - nx * 0.005, y, z - nz * 0.005, w + 0.08, h + 0.05, 0.03, ry, fr); arch(x + nx * 0.012, y, z + nz * 0.012, w, h, 0.03, ry, dark); };
+    const sdoor = (x, z, w, h, ry, fr, y) => { const [nx, nz] = nrm(ry); y = y || 0; if (fr) add(new THREE.BoxGeometry(w + 0.07, h + 0.04, 0.03), M(x - nx * 0.005, y + (h + 0.04) / 2, z - nz * 0.005, 0, ry || 0, 0), fr, 0); add(new THREE.BoxGeometry(w, h, 0.03), M(x + nx * 0.012, y + h / 2, z + nz * 0.012, 0, ry || 0, 0), e === 5 ? '#2fb7d0' : dark, 0); };
+    // a row of n windows on a face: (cx, cz) the face centre, ry the way it faces; kind 0 plain, 1 arched, 2 with shutters, 3 with a light frame
+    const wrow = (cx, cz, ry, n, span, y, ww, wh, kind, c) => {
+      const ux = Math.cos(ry || 0), uz = -Math.sin(ry || 0), [nx, nz] = nrm(ry);
+      for (let i = 0; i < n; i++) {
+        const u = n === 1 ? 0 : -span / 2 + span * i / (n - 1), x = cx + ux * u, z = cz + uz * u;
+        if (kind === 3) add(new THREE.BoxGeometry(ww + 0.04, wh + 0.04, 0.025), M(x, y + wh / 2, z, 0, ry || 0, 0), e >= 4 ? '#f2f2ee' : STONEL, 0);
+        if (kind === 1) arch(x + nx * 0.008, y, z + nz * 0.008, ww, wh, 0.025, ry, c || glass); else add(new THREE.BoxGeometry(ww, wh, 0.03), M(x + nx * 0.008, y + wh / 2, z + nz * 0.008, 0, ry || 0, 0), c || glass, 0);
+        if (kind === 2) for (const sd of [-1, 1]) add(new THREE.BoxGeometry(ww * 0.42, wh, 0.02), M(x + ux * sd * ww * 0.72 + nx * 0.01, y + wh / 2, z + uz * sd * ww * 0.72 + nz * 0.01, 0, ry || 0, 0), shutC, 0);
+      }
+    };
+    const column = (x, y, z, h, r, c) => { box(r * 2.6, 0.035, r * 2.6, x, y, z, c, 0); shaft(r * 1.08, r, h - 0.07, x, y + 0.035, z, c, 8); box(r * 2.7, 0.04, r * 2.7, x, y + h - 0.04, z, c, 0); };
+    const colsX = (n, x0, x1, z, y, h, r, c) => { for (let i = 0; i < n; i++) column(x0 + (x1 - x0) * i / (n - 1), y, z, h, r, c); };
+    const colsZ = (n, z0, z1, x, y, h, r, c) => { for (let i = 0; i < n; i++) column(x, y, z0 + (z1 - z0) * i / (n - 1), h, r, c); };
+    const cren = (w, d, x, y, z, c, sz, hh) => { // merlons round the top edge of a w x d block
+      sz = sz || 0.1; hh = hh || sz * 1.1; const nx = Math.max(2, Math.round(w / (sz * 2))), nz = Math.max(2, Math.round(d / (sz * 2)));
+      for (let i = 0; i < nx; i++) { const u = -w / 2 + sz / 2 + (w - sz) * i / (nx - 1); box(sz, hh, sz * 0.8, x + u, y, z + d / 2 - sz * 0.4, c, 0.1); box(sz, hh, sz * 0.8, x + u, y, z - d / 2 + sz * 0.4, c, 0.1); }
+      for (let i = 1; i < nz - 1; i++) { const u = -d / 2 + sz / 2 + (d - sz) * i / (nz - 1); box(sz * 0.8, hh, sz, x + w / 2 - sz * 0.4, y, z + u, c, 0.1); box(sz * 0.8, hh, sz, x - w / 2 + sz * 0.4, y, z + u, c, 0.1); }
+    };
+    const crenR = (r, x, y, z, c, n, sz) => { sz = sz || 0.08; for (let i = 0; i < n; i++) { const a = i / n * PI * 2; add(new THREE.BoxGeometry(sz, sz * 1.1, sz * 0.7), M(x + Math.cos(a) * r, y + sz * 0.55, z + Math.sin(a) * r, 0, -a + R90, 0), c, 0.1); } };
+    const banner = (x, y, z, ry, w, h) => { const [nx, nz] = nrm(ry); add(new THREE.BoxGeometry(w, h, 0.015), M(x + nx * 0.02, y - h / 2, z + nz * 0.02, 0, ry || 0, 0), col, 0); add(new THREE.BoxGeometry(w * 0.5, w * 0.5, 0.016), M(x + nx * 0.02, y - h, z + nz * 0.02, 0, ry || 0, PI / 4), col, 0); add(new THREE.BoxGeometry(w + 0.05, 0.02, 0.025), M(x + nx * 0.03, y, z + nz * 0.03, 0, ry || 0, 0), e >= 3 ? GOLD : '#3a2a1a', 0); };
+    const chim = (x, y, z, h, c) => { box(0.1, h, 0.1, x, y, z, c || '#8a5040', 0.08); box(0.13, 0.03, 0.13, x, y + h, z, '#555', 0); };
+    const timber = (cx, cz, ry, w, y0, h, n, c) => { // half-timbering on a face
+      const ux = Math.cos(ry || 0), uz = -Math.sin(ry || 0), [nx, nz] = nrm(ry); c = c || '#4a3020'; const ox = nx * 0.012, oz = nz * 0.012;
+      for (let i = 0; i <= n; i++) { const u = -w / 2 + w * i / n; add(new THREE.BoxGeometry(0.035, h, 0.02), M(cx + ux * u + ox, y0 + h / 2, cz + uz * u + oz, 0, ry || 0, 0), c, 0); }
+      for (const yy of [y0 + 0.02, y0 + h - 0.02]) add(new THREE.BoxGeometry(w, 0.035, 0.02), M(cx + ox, yy, cz + oz, 0, ry || 0, 0), c, 0);
+      for (let i = 0; i < n; i++) { const u = -w / 2 + w * (i + 0.5) / n, len = Math.hypot(w / n, h) * 0.95; add(new THREE.BoxGeometry(0.03, len, 0.018), M(cx + ux * u + ox, y0 + h / 2, cz + uz * u + oz, 0, ry || 0, (i % 2 ? 1 : -1) * Math.atan2(w / n, h)), c, 0); }
+    };
+    const steps = (n, w, x, z, ry, c, sd) => { const [nx, nz] = nrm(ry); sd = sd || 0.07; for (let i = 0; i < n; i++) add(new THREE.BoxGeometry(w, 0.04 * (n - i), sd), M(x + nx * sd * i, 0.02 * (n - i), z + nz * sd * i, 0, ry || 0, 0), c || STONEL, 0.05); };
+    const post = (x, z, h, c, r) => shaft(r || 0.025, r || 0.03, h, x, 0, z, c || WOODD, 5);
+    const fenceX = (x0, x1, z, h, n, c) => { for (let i = 0; i < n; i++) post(x0 + (x1 - x0) * i / (n - 1), z, h, c, 0.018); box(Math.abs(x1 - x0), 0.025, 0.02, (x0 + x1) / 2, h * 0.75, z, c || WOODD, 0); };
+    const fenceZ = (z0, z1, x, h, n, c) => { for (let i = 0; i < n; i++) post(x, z0 + (z1 - z0) * i / (n - 1), h, c, 0.018); box(0.02, 0.025, Math.abs(z1 - z0), x, h * 0.75, (z0 + z1) / 2, c || WOODD, 0); };
+    const stakes = (pts, h, c) => { for (const [x, z] of pts) { shaft(0.045, 0.05, h, x, 0, z, c || '#7a5232', 5); add(new THREE.ConeGeometry(0.045, 0.1, 5), M(x, h + 0.05, z), '#a07a48', 0); } };
+    const hay = (x, z, r, h) => lathe([[r, 0], [r * 1.02, h * 0.45], [r * 0.7, h * 0.85], [0, h]], x, 0, z, '#d8b860', 8, 0.12);
+    const amph = (x, z, s2, c) => lathe([[0.03 * s2, 0], [0.07 * s2, 0.06 * s2], [0.08 * s2, 0.14 * s2], [0.04 * s2, 0.22 * s2], [0.035 * s2, 0.27 * s2], [0.05 * s2, 0.29 * s2]], x, 0, z, c || '#b8643a', 7);
+    const sack = (x, z, y) => add(new THREE.SphereGeometry(0.09, 6, 4), M(x, (y || 0) + 0.07, z, 0, 0, 0, 1, 0.8, 1), '#cdb88c', 0.1);
+    const pole = (x, y, z, h, c) => shaft(0.018, 0.022, h, x, y, z, c || '#5a4a3a', 5);
+    const flame = (x, z, y) => { add(new THREE.ConeGeometry(0.06, 0.16, 5), M(x, (y || 0) + 0.1, z), '#ff9a3a', 0); add(new THREE.ConeGeometry(0.035, 0.1, 5), M(x, (y || 0) + 0.12, z), '#ffe07a', 0); };
+    const firepit = (x, z) => { for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2; box(0.06, 0.05, 0.06, x + Math.cos(a) * 0.11, 0, z + Math.sin(a) * 0.11, '#7a7064', 0.2); } flame(x, z); };
+    const hut = (x, z, r, h, c) => { shaft(r, r * 1.04, h, x, 0, z, c || '#8a6a42', 10); lathe([[r * 1.45, 0], [r * 1.15, h * 0.35], [r * 1.05, h * 0.4], [r * 0.55, h * 1.0], [r * 0.12, h * 1.45], [0, h * 1.5]], x, h * 0.9, z, THATCH, 10, 0.12); sdoor(x, z + r, r * 0.45, h * 0.75, 0); };
+    const totem = (x, z, h) => { const n = 4, hh = h / n; for (let i = 0; i < n; i++) shaft(0.07, 0.075, hh, x, i * hh, z, ['#8a5a32', '#a8743e', '#7a4a2a', '#9a6a3a'][i], 6); box(0.36, 0.06, 0.06, x, h * 0.78, z, col, 0); box(0.09, 0.05, 0.04, x, h * 0.55, z + 0.065, col, 0); add(new THREE.ConeGeometry(0.09, 0.14, 6), M(x, h + 0.07, z), col, 0); };
+    const tent = (x, z, r, h, c) => { lathe([[r, 0], [r * 0.6, h * 0.45], [0.02, h], [0, h]], x, 0, z, c || '#b89a6a', 7, 0.1); for (let i = 0; i < 3; i++) { const a = i * 2.1 + 0.4; add(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 4), M(x + Math.cos(a) * 0.04, h + 0.05, z + Math.sin(a) * 0.04, Math.cos(a) * 0.4, 0, Math.sin(a) * 0.4), WOODD, 0); } sdoor(x, z + r * 0.72, r * 0.35, h * 0.45, 0); };
+    const dummy = (x, z) => { post(x, z, 0.36, WOODD, 0.02); add(new THREE.CylinderGeometry(0.06, 0.07, 0.16, 6), M(x, 0.3, z), '#d8b860', 0.1); box(0.26, 0.03, 0.03, x, 0.3, z, WOODD, 0); ball(0.045, x, 0.42, z, '#d8b860', 6); };
+    const target = (x, z, ry) => { const [nx, nz] = nrm(ry); post(x - nx * 0.06, z - nz * 0.06, 0.3, WOODD, 0.015); add(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 10), M(x, 0.24, z, R90, ry || 0, 0, 1, 1, 1), '#d8b860', 0.1); add(new THREE.CylinderGeometry(0.1, 0.1, 0.065, 10), M(x, 0.24, z, R90, ry || 0, 0), '#f2ead8', 0); add(new THREE.CylinderGeometry(0.045, 0.045, 0.07, 8), M(x, 0.24, z, R90, ry || 0, 0), col, 0); };
+    const rack = (x, z, ry) => { const ux = Math.cos(ry || 0), uz = -Math.sin(ry || 0); for (const s2 of [-0.18, 0.18]) post(x + ux * s2, z + uz * s2, 0.3, WOODD, 0.015); add(new THREE.BoxGeometry(0.42, 0.025, 0.025), M(x, 0.26, z, 0, ry || 0, 0), WOODD, 0); for (let i = 0; i < 5; i++) { const u = -0.14 + i * 0.07; add(new THREE.CylinderGeometry(0.008, 0.008, 0.42, 4), M(x + ux * u, 0.21, z + uz * u, 0.25, ry || 0, 0), '#6a5a4a', 0); add(new THREE.ConeGeometry(0.018, 0.06, 4), M(x + ux * u, 0.44, z + uz * u - 0.05, 0.25, ry || 0, 0), '#cfd3d6', 0); } };
+    const blade = (x, y, z, ry, a, L, c) => { const g1 = new THREE.BoxGeometry(0.022, L, 0.02); g1.translate(0, L / 2, 0); add(g1, M(x, y, z, 0, ry, a), WOODD, 0); const g2 = new THREE.BoxGeometry(0.11, L * 0.8, 0.012); g2.translate(0.065, L * 0.58, 0); add(g2, M(x, y, z, 0, ry, a), c || '#efe6d2', 0); };
+    const sails = (x, y, z, ry, L, c) => { for (let i = 0; i < 4; i++) blade(x, y, z, ry, PI / 4 + i * R90, L, c); ball(0.04, x, y, z, WOODD, 6); };
+    const wheel = (x, y, z, ry, r, c, n) => { add(new THREE.TorusGeometry(r, 0.025, 4, 12), M(x, y, z, 0, ry || 0, 0), c || WOODD, 0); for (let i = 0; i < (n || 4); i++) add(new THREE.BoxGeometry(r * 2, 0.025, 0.025), M(x, y, z, 0, ry || 0, i * PI / (n || 4)), c || WOODD, 0); };
+    const dish = (x, y, z, r, c) => { lathe([[0, 0], [r * 0.5, r * 0.08], [r, r * 0.35]], x, y, z, c || '#e8eef4', 10, 0); };
+    const solar = (x, z, w, d) => { post(x, z, 0.12, STEELD, 0.015); add(new THREE.BoxGeometry(w, 0.02, d), M(x, 0.15, z, -0.5, 0, 0), '#26406e', 0); add(new THREE.BoxGeometry(w + 0.02, 0.012, d + 0.02), M(x, 0.14, z, -0.5, 0, 0), '#c8d3de', 0); };
+    const lamp = (x, z, h) => { pole(x, 0, z, h || 0.35, '#3a3a3a'); ball(0.03, x, (h || 0.35) + 0.02, z, e >= 4 ? '#fff2b0' : '#ffb84a', 6); };
+    const tree = (x, z, s2) => { s2 = s2 || 1; shaft(0.025 * s2, 0.03 * s2, 0.14 * s2, x, 0, z, '#6a4a2a', 5); ball(0.12 * s2, x, 0.22 * s2, z, '#4f8a3a', 7); };
+    const hedge = (w, d, x, z) => box(w, 0.1, d, x, 0, z, '#4f7f36', 0.15);
+    const cross = (x, y, z, ry, s2, c) => { add(new THREE.BoxGeometry(0.06 * s2, 0.2 * s2, 0.025), M(x, y, z, 0, ry || 0, 0), c || '#dd3333', 0); add(new THREE.BoxGeometry(0.2 * s2, 0.06 * s2, 0.025), M(x, y, z, 0, ry || 0, 0), c || '#dd3333', 0); };
+    const clock = (x, y, z, ry, r) => { add(new THREE.CylinderGeometry(r, r, 0.02, 12), M(x, y, z, R90, ry || 0, 0), '#f4efe2', 0); const [nx, nz] = nrm(ry); add(new THREE.BoxGeometry(0.015, r * 0.8, 0.01), M(x + nx * 0.012, y + r * 0.3, z + nz * 0.012, 0, ry || 0, 0), '#222', 0); add(new THREE.BoxGeometry(r * 0.6, 0.015, 0.01), M(x + nx * 0.012 + Math.cos(ry || 0) * r * 0.25, y, z + nz * 0.012 - Math.sin(ry || 0) * r * 0.25, 0, ry || 0, 0), '#222', 0); torus(r, 0.012, x, y, z, GOLD, 12); P[P.length - 1].m = M(x, y, z, 0, ry || 0, 0); };
+    const cupola = (x, y, z, r, c) => { for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2; shaft(0.012, 0.012, r * 1.1, x + Math.cos(a) * r * 0.8, y, z + Math.sin(a) * r * 0.8, '#f2ead8', 4); } add(new THREE.CylinderGeometry(r, r, 0.03, 8), M(x, y + r * 1.1 + 0.015, z), '#f2ead8', 0); lathe([[r, 0], [r * 0.9, r * 0.45], [r * 0.55, r * 0.85], [0.02, r * 1.05], [0.015, r * 1.5], [0, r * 1.55]], x, y + r * 1.1 + 0.03, z, c || COPPER, 8); };
+    const spire = (r, h, x, y, z, c, seg) => add(new THREE.ConeGeometry(r, h, seg || 8), M(x, y + h / 2, z), c, 0.06);
+    const shutC = t === 'house' || t === 'tc' ? col : e >= 3 ? '#556b5a' : '#6a4a2e';
     switch (t) {
       case 'house': {
-        pad(0.95, '#7a6a48');
-        for (let i = 0; i < 5; i++) box(0.03, 0.16, 0.03, -0.85, 0, -0.1 + i * 0.22, '#6a4a2a', 0); box(0.02, 0.03, 0.95, -0.85, 0.12, 0.34, '#6a4a2a', 0);
-        if (e === 0) { cyl(0.42, 0.45, 0.32, 0.15, 0, -0.1, '#8a6a42', 12); cone(0.6, 0.55, 0.15, 0.32, -0.1, '#c9a860', 14); door(0.15, 0.33, 0.14, 0.22); cyl(0.12, 0.13, 0.05, 0.62, 0, 0.62, '#7a7064', 8); box(0.06, 0.08, 0.06, 0.62, 0.05, 0.62, '#ff9a3a', 0); break; }
-        const h = 0.42 + Math.min(e, 3) * 0.03;
-        box(0.9, h, 0.7, 0.1, 0, -0.1, wall);
-        if (e === 2) for (const x of [-0.34, 0.1, 0.54]) box(0.05, h, 0.72, x, 0, -0.1, '#4a3020', 0);
-        door(0.25, 0.26, 0.16, 0.26); win(-0.1, h * 0.6, 0.26); win(0.47, h * 0.6, 0.26);
-        win(0.56, h * 0.6, -0.1, Math.PI / 2);
-        if (e === 4) box(0.95, 0.06, 0.75, 0.1, h, -0.1, '#5a5a5a', 0);
-        else if (e === 5) dome(0.36, 0.1, h, -0.1, '#8fe6f2');
-        else gable(1.04, 0.84, 0.34, 0.1, h, -0.1, e === 1 ? '#c45a3a' : roofA);
-        if (e >= 1 && e <= 4) box(0.1, 0.32, 0.1, -0.15, h, -0.3, e >= 3 ? '#8a5040' : '#7a6a5a', 0.05);
+        if (e === 0) {
+          pad(0.95, '#7a6a48');
+          hut(0.15, -0.2, 0.42, 0.32);
+          hut(-0.55, 0.4, 0.22, 0.2);
+          for (const x of [0.45, 0.85]) post(x, 0.55, 0.36, WOODD, 0.02); box(0.48, 0.02, 0.02, 0.65, 0.34, 0.55, WOODD, 0); box(0.3, 0.22, 0.015, 0.65, 0.12, 0.555, '#b08a5a', 0.15); box(0.14, 0.08, 0.016, 0.65, 0.2, 0.565, col, 0);
+          firepit(0.05, 0.7);
+          for (let i = 0; i < 3; i++) add(new THREE.CylinderGeometry(0.04, 0.04, 0.36, 6), M(-0.75 + i * 0.03, 0.04 + i * 0.07, -0.55 + (i % 2) * 0.09, R90, 0, 0), '#7a5232', 0.1);
+          flag(-0.8, 0, 0.0, 0.6); break;
+        }
+        if (e === 1) {
+          pad(0.95, '#b9a57c');
+          box(1.25, 0.42, 0.85, 0, 0, -0.15, W0);
+          for (const [w, d, x, z] of [[1.25, 0.04, 0, 0.26], [1.25, 0.04, 0, -0.56], [0.04, 0.85, 0.6, -0.15]]) box(w, 0.07, d, x, 0.42, z, shade(W0, -0.06), 0);
+          box(0.55, 0.3, 0.45, -0.33, 0.42, -0.33, shade(W0, -0.04)); box(0.6, 0.04, 0.5, -0.33, 0.72, -0.33, '#a07a50', 0);
+          for (let i = 0; i < 5; i++) add(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 5), M(-0.5 + i * 0.25, 0.37, 0.3, R90, 0, 0), WOODD, 0);
+          for (const [x, z] of [[0.15, -0.05], [0.55, -0.05], [0.15, -0.5], [0.55, -0.5]]) post(x, z, 0.3, WOODD, 0.015), P[P.length - 1].m = M(x, 0.57, z);
+          add(new THREE.BoxGeometry(0.52, 0.02, 0.56), M(0.35, 0.73, -0.27, 0.12, 0, 0), col, 0);
+          sdoor(-0.2, 0.26, 0.2, 0.3, 0, '#7a5232'); wrow(0.35, 0.27, 0, 2, 0.3, 0.2, 0.08, 0.08, 0); wrow(0.63, -0.15, R90, 2, 0.4, 0.2, 0.08, 0.08, 0);
+          for (let i = 0; i < 5; i++) box(0.03, 0.02, 0.03, 0.78, 0.08 + i * 0.09, 0.1 - i * 0.002, WOODD, 0); add(new THREE.BoxGeometry(0.02, 0.5, 0.02), M(0.76, 0.24, 0.06, 0, 0, 0.2), WOODD, 0); add(new THREE.BoxGeometry(0.02, 0.5, 0.02), M(0.76, 0.24, 0.16, 0, 0, 0.2), WOODD, 0);
+          amph(0.55, 0.55, 1); amph(0.7, 0.5, 0.8); amph(-0.6, 0.55, 0.9, '#c8884a');
+          tree(-0.75, -0.75, 1.1); break;
+        }
+        if (e === 2) {
+          pad(0.95, '#7d7052');
+          box(1.1, 0.3, 0.72, -0.05, 0, -0.2, STONE, 0.12);
+          box(1.2, 0.32, 0.82, -0.05, 0.3, -0.2, PLASTER, 0.04);
+          timber(-0.05, 0.21, 0, 1.2, 0.3, 0.32, 4); timber(0.55, -0.2, R90, 0.82, 0.3, 0.32, 3);
+          roof(1.34, 1.02, 0.55, -0.05, 0.62, -0.2, R0);
+          box(1.36, 0.03, 0.05, -0.05, 1.16, -0.2, col, 0);
+          ext([[-0.2, 0], [0.2, 0], [0, 0.32]], 0.3, -0.25, 0.62, 0.22, 0, PLASTER); roof(0.3, 0.48, 0.34, -0.25, 0.62, 0.18, R0, 1, R90);
+          wrow(-0.25, 0.37, 0, 1, 0, 0.72, 0.1, 0.12, 0);
+          chim(0.35, 0.8, -0.45, 0.5, STONE);
+          adoor(0.25, 0.16, 0.2, 0.28, 0, STONEL); wrow(-0.35, 0.162, 0, 1, 0, 0.1, 0.12, 0.1, 0); wrow(0.5, 0.215, 0, 1, 0, 0.4, 0.12, 0.12, 2); wrow(0.605, -0.2, R90, 2, 0.4, 0.4, 0.12, 0.12, 2);
+          fenceX(-0.9, 0.9, 0.85, 0.16, 8); fenceZ(-0.85, 0.85, 0.88, 0.16, 7);
+          hedge(0.3, 0.1, -0.6, 0.45); box(0.1, 0.08, 0.1, 0.65, 0, 0.45, '#7a5232'); break;
+        }
+        if (e === 3) {
+          pad(0.95, '#a8a08a');
+          box(1.2, 0.12, 0.82, 0, 0, -0.2, shade(W0, -0.15)); box(1.16, 0.62, 0.78, 0, 0.12, -0.2, W0, 0.03);
+          box(1.24, 0.05, 0.86, 0, 0.72, -0.2, '#f8f4ea', 0); box(1.2, 0.03, 0.82, 0, 0.4, -0.2, '#f8f4ea', 0);
+          for (const x of [-0.56, 0.56]) box(0.06, 0.6, 0.06, x, 0.12, 0.2, '#d8ccb0', 0.05);
+          frus(1.2, 0.84, 0.32, 0.72, 0, 0.77, -0.2, R0); hipR(0.86, 0.6, 0.1, 0, 1.09, -0.2, shade(R0, 0.1));
+          for (const x of [-0.3, 0.3]) { box(0.14, 0.16, 0.12, x, 0.8, 0.13, W0, 0); roof(0.16, 0.16, 0.08, x, 0.96, 0.13, R0, 1, R90); wrow(x, 0.195, 0, 1, 0, 0.82, 0.08, 0.1, 0); }
+          chim(-0.5, 0.85, -0.4, 0.42, '#9a5a44'); chim(0.5, 0.85, -0.4, 0.42, '#9a5a44');
+          wrow(0, 0.205, 0, 3, 0.7, 0.5, 0.11, 0.16, 2); wrow(0.33, 0.205, 0, 1, 0, 0.18, 0.11, 0.15, 2); wrow(-0.33, 0.205, 0, 1, 0, 0.18, 0.11, 0.15, 2); wrow(0.585, -0.2, R90, 2, 0.4, 0.5, 0.11, 0.16, 2);
+          adoor(0, 0.2, 0.17, 0.3, 0, '#d8ccb0', 0.0); roof(0.06, 0.28, 0.08, 0, 0.36, 0.22, '#f8f4ea', 1, R90); steps(2, 0.3, 0, 0.27, 0);
+          hedge(0.35, 0.1, -0.55, 0.55); hedge(0.35, 0.1, 0.55, 0.55); lamp(0.85, 0.85); break;
+        }
+        if (e === 4) {
+          pad(0.95, '#8f948a'); box(1.8, 0.02, 0.5, 0, 0.04, 0.6, '#6f9a4a', 0.1);
+          box(1.0, 0.62, 0.6, -0.2, 0, -0.35, BRICK, 0.06); box(0.5, 0.62, 0.55, 0.5, 0, -0.1, BRICK, 0.06);
+          box(1.02, 0.03, 0.62, -0.2, 0.31, -0.35, '#e8e2d8', 0); box(0.52, 0.03, 0.57, 0.5, 0.31, -0.1, '#e8e2d8', 0);
+          roof(1.12, 0.74, 0.32, -0.2, 0.62, -0.35, '#5f646a'); roof(0.66, 0.6, 0.32, 0.5, 0.62, -0.05, '#5f646a', 1, R90);
+          chim(-0.55, 0.62, -0.5, 0.55, '#8a4030');
+          box(0.5, 0.03, 0.3, -0.2, 0.36, 0.08, '#f2f2ee', 0); for (const x of [-0.42, 0.02]) post(x, 0.2, 0.36, '#f2f2ee', 0.018);
+          sdoor(-0.2, -0.05, 0.16, 0.27, 0, '#f2f2ee'); box(0.1, 0.27, 0.035, -0.2, 0, -0.035, col, 0);
+          wrow(-0.2, -0.045, 0, 2, 0.6, 0.4, 0.13, 0.14, 3); wrow(0.5, 0.18, 0, 2, 0.22, 0.12, 0.1, 0.14, 3); wrow(0.5, 0.18, 0, 1, 0, 0.42, 0.14, 0.13, 3); wrow(0.755, -0.1, R90, 2, 0.3, 0.2, 0.1, 0.14, 3);
+          fenceX(-0.95, 0.95, 0.92, 0.12, 12, '#f2f2ee');
+          box(0.3, 0.08, 0.16, 0.55, 0.04, 0.55, col); box(0.17, 0.07, 0.14, 0.53, 0.12, 0.55, '#3f6078', 0); for (const [x, z] of [[0.45, 0.47], [0.65, 0.47], [0.45, 0.63], [0.65, 0.63]]) add(new THREE.CylinderGeometry(0.035, 0.035, 0.03, 8), M(x, 0.05, z, R90, 0, 0), '#222', 0);
+          tree(-0.75, 0.5, 1.2); break;
+        }
+        pad(0.95, '#c8d2dc'); torus(0.72, 0.03, 0, 0.05, -0.1, col, 20);
+        cyl(0.62, 0.66, 0.1, 0, 0.04, -0.1, '#dfe6ee', 16);
+        lathe([[0.6, 0], [0.6, 0.1], [0.56, 0.24], [0.45, 0.38], [0.25, 0.48], [0, 0.51]], 0, 0.14, -0.1, WHITE, 14);
+        shaft(0.603, 0.603, 0.06, 0, 0.18, -0.1, CYAN, 14);
+        box(0.26, 0.24, 0.3, 0, 0.04, 0.5, '#dfe6ee'); sdoor(0, 0.655, 0.14, 0.2, 0); box(0.28, 0.03, 0.32, 0, 0.28, 0.5, col, 0);
+        lathe([[0.18, 0], [0.18, 0.08], [0.12, 0.16], [0, 0.2]], 0.55, 0.04, -0.55, WHITE, 10); shaft(0.182, 0.182, 0.03, 0.55, 0.1, -0.55, CYAN, 10);
+        solar(0.65, 0.4, 0.3, 0.2); solar(-0.6, 0.45, 0.3, 0.2);
+        pole(-0.2, 0.6, -0.2, 0.35, '#c8d3de'); ball(0.04, -0.2, 0.97, -0.2, CYAN, 6); dish(0.25, 0.62, -0.25, 0.12);
         break;
       }
       case 'store': {
-        pad(0.95, e >= 4 ? '#8c9096' : '#8a7356');
         if (e === 0) {
-          for (const [x, z] of [[-0.6, -0.4], [0.6, -0.4], [-0.6, 0.4], [0.6, 0.4]]) cyl(0.04, 0.05, 0.5, x, 0, z, '#5a3d1a', 6);
-          gable(1.4, 1.0, 0.35, 0, 0.5, 0, '#c9a86a');
-          for (let i = 0; i < 4; i++) cyl(0.06, 0.06, 0.55, -0.25 + (i % 2) * 0.1, 0.06 + Math.floor(i / 2) * 0.11, -0.05, '#7a5232', 8);
-          for (let i = 0; i < 3; i++) P.push({ g: new THREE.SphereGeometry(0.1, 8, 6), m: M(0.25 + i * 0.12, 0.08, 0.1), c: '#b89a6a' });
-          break;
+          pad(0.95, '#7a6a48');
+          for (const [x, z] of [[-0.65, -0.5], [0.45, -0.5], [-0.65, 0.15], [0.45, 0.15], [-0.1, -0.5], [-0.1, 0.15]]) post(x, z, 0.3, WOODD, 0.035);
+          box(1.25, 0.05, 0.8, -0.1, 0.3, -0.17, WOOD); box(1.1, 0.34, 0.66, -0.1, 0.35, -0.17, '#9a7a50', 0.12);
+          for (let i = 0; i < 7; i++) box(0.02, 0.34, 0.67, -0.6 + i * 0.165, 0.35, -0.17, '#7a5a38', 0);
+          roof(1.4, 0.98, 0.42, -0.1, 0.69, -0.17, THATCH);
+          sdoor(-0.1, 0.16, 0.2, 0.22, 0, null, 0.36);
+          for (let i = 0; i < 5; i++) box(0.03, 0.02, 0.03, -0.1, 0.06 + i * 0.065, 0.32 + i * 0.03, WOODD, 0); for (const sd of [-0.08, 0.08]) add(new THREE.BoxGeometry(0.02, 0.4, 0.02), M(-0.1 + sd, 0.18, 0.38, -0.45, 0, 0), WOODD, 0);
+          for (const [x, z] of [[0.55, 0.55], [0.72, 0.42], [0.4, 0.72]]) lathe([[0.07, 0], [0.1, 0.06], [0.09, 0.14], [0.1, 0.15]], x, 0.04, z, '#b0884a', 8, 0.1);
+          for (let i = 0; i < 6; i++) add(new THREE.CylinderGeometry(0.045, 0.045, 0.5, 6), M(-0.55, 0.06 + Math.floor(i / 3) * 0.08, 0.5 + (i % 3) * 0.1 - Math.floor(i / 3) * 0.05, 0, 0, R90), '#7a5232', 0.1);
+          for (let i = 0; i < 4; i++) box(0.12, 0.08, 0.1, 0.75, i * 0.02, -0.7 + i * 0.13, '#8a8070', 0.25);
+          flag(0.75, 0, 0.0, 0.7); break;
         }
-        const h = 0.48 + Math.min(e, 3) * 0.03, wl = e === 4 ? '#8a8e94' : e === 1 ? '#c8a878' : wall;
-        box(1.5, h, 0.86, -0.05, 0, -0.15, wl);
-        for (let i = -6; i <= 6; i++) box(0.02, h, 0.88, -0.05 + i * 0.115, 0, -0.15, 'rgba(0,0,0,0)' === '' ? wl : new THREE.Color(wl).multiplyScalar(0.85).getStyle(), 0);
-        box(0.5, h * 0.8, 0.04, 0.7, 0, 0.1, '#2a1808', 0); // big door on the end
-        P.push({ g: new THREE.BoxGeometry(0.04, h * 0.8, 0.5), m: M(0.71, h * 0.4, -0.15), c: '#3a2412', sh: 0 });
-        if (e === 5) dome(0.5, -0.05, h, -0.15, '#8fe6f2'); else gable(1.62, 1.0, 0.36, -0.05, h, -0.15, e === 4 ? '#7d858d' : roofA);
-        crate(0.75, 0.6, 0.2); crate(0.55, 0.75, 0.16); crate(0.75, 0.6, 0.0001);
-        P.push({ g: new THREE.BoxGeometry(0.16, 0.16, 0.16), m: M(0.75, 0.28, 0.6), c: '#8a6438', sh: 0.1 });
-        for (let i = 0; i < 3; i++) P.push({ g: new THREE.SphereGeometry(0.1, 8, 6), m: M(-0.4 + i * 0.17, 0.09, 0.6, 0, 0, 0, 1, 0.8, 1), c: '#cdb88c' });
-        barrel(0.25, 0.7); barrel(0.42, 0.78);
-        box(0.3, 0.12, 0.02, -0.3, h * 0.75, 0.29, col, 0);
-        break;
+        if (e === 1) {
+          pad(0.95, '#b9a57c');
+          box(1.56, 0.45, 1.0, -0.1, 0, -0.25, W0);
+          for (let i = 0; i < 3; i++) { vault(0.26, 1.04, -0.62 + i * 0.52, 0.45, -0.25, 0, R0, 8); add(new THREE.CylinderGeometry(0.262, 0.262, 0.03, 8, 1, false, -R90, PI), M(-0.62 + i * 0.52, 0.45, 0.25, -R90, 0, 0), shade(W0, 0.08), 0); }
+          box(1.6, 0.05, 1.04, -0.1, 0.42, -0.25, shade(W0, 0.08), 0);
+          sdoor(-0.1, 0.25, 0.3, 0.34, 0, '#f0e2c0'); box(0.42, 0.06, 0.06, -0.1, 0.36, 0.28, WOODD, 0);
+          wrow(-0.62, 0.255, 0, 1, 0, 0.22, 0.08, 0.1, 0); wrow(0.42, 0.255, 0, 1, 0, 0.22, 0.08, 0.1, 0); wrow(0.685, -0.25, R90, 3, 0.6, 0.22, 0.08, 0.1, 0);
+          banner(0.42, 0.42, 0.25, 0, 0.14, 0.14);
+          for (let i = 0; i < 5; i++) amph(-0.7 + i * 0.13, 0.5 + (i % 2) * 0.08, 1.1, i % 2 ? '#c8884a' : '#b8643a');
+          sack(0.45, 0.55); sack(0.6, 0.52); sack(0.52, 0.66); sack(0.52, 0.58, 0.1); crate(0.8, 0.7, 0.16); break;
+        }
+        if (e === 2) {
+          pad(0.95, '#857759');
+          box(1.52, 0.14, 0.96, -0.1, 0, -0.25, STONE, 0.15);
+          box(1.46, 0.48, 0.9, -0.1, 0.14, -0.25, '#7a5634', 0.08);
+          for (let i = 0; i < 10; i++) box(0.015, 0.48, 0.01, -0.8 + i * 0.155, 0.14, 0.205, '#5a3e24', 0); for (let i = 0; i < 6; i++) box(0.01, 0.48, 0.015, 0.635, 0.14, -0.65 + i * 0.16, '#5a3e24', 0);
+          roof(1.62, 1.12, 0.6, -0.1, 0.62, -0.25, R0); box(1.64, 0.035, 0.05, -0.1, 1.22, -0.25, col, 0);
+          ext([[-0.45, 0], [0.45, 0], [0, 0.48]], 0.02, 0.64, 0.62, -0.25, R90, '#7a5634');
+          sdoor(0.65, -0.25, 0.16, 0.2, R90, null, 0.7); box(0.36, 0.05, 0.05, 0.8, 1.02, -0.25, WOODD, 0); shaft(0.006, 0.006, 0.3, 0.95, 0.7, -0.25, '#d8c8a0', 4); box(0.12, 0.12, 0.12, 0.95, 0.6, -0.25, '#9a7442', 0.15);
+          sdoor(-0.2, 0.2, 0.46, 0.44, 0, WOODD, 0.14); for (const r of [0.62, -0.62]) add(new THREE.BoxGeometry(0.025, 0.58, 0.02), M(-0.2, 0.36, 0.225, 0, 0, r), '#9a7442', 0);
+          banner(0.4, 0.58, 0.205, 0, 0.13, 0.18);
+          crate(0.45, 0.5, 0.18); crate(0.6, 0.62, 0.14); crate(0.45, 0.5, 0.0001); P.push({ g: new THREE.BoxGeometry(0.13, 0.13, 0.13), m: M(0.46, 0.245, 0.5, 0, 0.4, 0), c: '#8a6438', sh: 0.1 });
+          barrel(0.8, 0.45); barrel(0.85, 0.65); sack(-0.6, 0.5); sack(-0.45, 0.55); sack(-0.53, 0.62, 0.1); break;
+        }
+        if (e === 3) {
+          pad(0.95, '#a89c84');
+          box(1.2, 0.85, 1.0, -0.15, 0, -0.3, '#b5674a', 0.05);
+          box(1.24, 0.1, 1.04, -0.15, 0, -0.3, STONEL, 0.05); box(1.24, 0.04, 1.04, -0.15, 0.45, -0.3, STONEL, 0);
+          roof(1.0, 1.18, 0.5, -0.15, 0.85, -0.3, R0, 1, R90);
+          const sg = [[-0.6, 0], [0.6, 0], [0.6, 0.12], [0.45, 0.12], [0.45, 0.26], [0.3, 0.26], [0.3, 0.4], [0.15, 0.4], [0.15, 0.56], [-0.15, 0.56], [-0.15, 0.4], [-0.3, 0.4], [-0.3, 0.26], [-0.45, 0.26], [-0.45, 0.12], [-0.6, 0.12]];
+          ext(sg, 0.06, -0.15, 0.85, 0.22, 0, '#b5674a'); box(0.32, 0.03, 0.08, -0.15, 1.41, 0.22, STONEL, 0); ball(0.04, -0.15, 1.47, 0.22, GOLD, 6);
+          wrow(-0.15, 0.255, 0, 1, 0, 1.0, 0.14, 0.18, 0, dark); box(0.04, 0.04, 0.4, -0.15, 1.24, 0.42, WOODD, 0); shaft(0.006, 0.006, 0.4, -0.15, 0.84, 0.6, '#d8c8a0', 4); box(0.12, 0.12, 0.12, -0.15, 0.72, 0.6, '#9a7442', 0.15);
+          wrow(-0.15, 0.205, 0, 3, 0.75, 0.55, 0.12, 0.18, 2); wrow(0.455, -0.3, R90, 3, 0.6, 0.55, 0.12, 0.18, 2); wrow(0.455, -0.3, R90, 3, 0.6, 0.15, 0.12, 0.16, 2);
+          adoor(-0.45, 0.205, 0.2, 0.32, 0, STONEL); adoor(0.15, 0.205, 0.2, 0.32, 0, STONEL);
+          crate(0.6, 0.45, 0.18); crate(0.7, 0.68, 0.16); barrel(0.38, 0.62); barrel(0.82, 0.25); sack(-0.6, 0.55); sack(-0.4, 0.6); break;
+        }
+        if (e === 4) {
+          pad(0.95, '#8c9096');
+          box(1.28, 0.14, 1.36, -0.25, 0, -0.25, BRICK, 0.08);
+          vault(0.64, 1.3, -0.25, 0.14, -0.25, 0, '#a8b0b8', 10);
+          for (let i = 0; i < 6; i++) vault(0.648, 0.025, -0.25, 0.14, -0.85 + i * 0.24, 0, '#7f878f', 10);
+          sdoor(-0.25, 0.41, 0.52, 0.48, 0, '#5d666e'); for (let i = 0; i < 6; i++) box(0.5, 0.012, 0.01, -0.25, 0.06 + i * 0.08, 0.45, '#4a5258', 0); box(0.58, 0.04, 0.04, -0.25, 0.52, 0.44, col, 0);
+          box(0.46, 0.4, 0.42, 0.68, 0, -0.6, '#c9c4b8'); box(0.48, 0.03, 0.44, 0.68, 0.4, -0.6, '#555', 0); wrow(0.68, -0.385, 0, 2, 0.22, 0.2, 0.12, 0.12, 3); sdoor(0.915, -0.6, 0.12, 0.24, R90);
+          box(0.55, 0.12, 0.5, 0.45, 0, 0.35, CONC); for (let i = 0; i < 3; i++) box(0.22, 0.04, 0.2, 0.35 + (i % 2) * 0.25, 0.12 + Math.floor(i / 2) * 0.12, 0.3, '#b08a5a', 0.1), crate(0.35 + (i % 2) * 0.25, 0.3, 0.0001);
+          box(0.16, 0.16, 0.16, 0.35, 0.16, 0.3, '#9a7442', 0.1); box(0.16, 0.16, 0.16, 0.6, 0.16, 0.32, '#9a7442', 0.1);
+          for (const [x, z, c] of [[0.85, 0.65, '#2c6e9b'], [0.85, 0.82, '#c0392b'], [0.68, 0.82, '#2c6e9b']]) cyl(0.07, 0.07, 0.2, x, 0.04, z, c, 10);
+          flag(0.9, 0.04, 0.05, 0.8); break;
+        }
+        pad(0.95, '#c8d2dc');
+        for (const [x, z, h] of [[-0.55, -0.55, 1.1], [0.05, -0.6, 0.9], [-0.6, 0.05, 0.8]]) { cyl(0.28, 0.28, h, x, 0.04, z, WHITE, 6); shaft(0.285, 0.285, 0.05, x, 0.04 + h * 0.7, z, CYAN, 6); cone(0.28, 0.16, x, 0.04 + h, z, '#c8d3de', 6); shaft(0.285, 0.285, 0.03, x, 0.04 + h * 0.25, z, col, 6); }
+        for (let i = 0; i < 4; i++) box(0.36, 0.2, 0.2, 0.4 + (i % 2) * 0.0, 0.04 + Math.floor(i / 2) * 0.2, 0.15 + (i % 2) * 0.22, i === 1 ? col : i === 2 ? '#dfe6ee' : '#9aa8b4', 0.04);
+        box(0.12, 0.08, 0.12, 0.65, 0.04, 0.65, STEELD); add(new THREE.BoxGeometry(0.05, 0.4, 0.05), M(0.65, 0.3, 0.6, -0.3, 0, 0), '#c8d3de', 0); add(new THREE.BoxGeometry(0.04, 0.32, 0.04), M(0.65, 0.5, 0.42, 0.9, 0, 0), '#c8d3de', 0); ball(0.04, 0.65, 0.48, 0.3, CYAN, 6);
+        torus(0.3, 0.02, 0.1, 0.06, 0.65, CYAN, 12); break;
       }
       case 'farm': {
         pad(0.95, '#7d6a46');
-        for (let i = 0; i < 3; i++) P.push({ g: new THREE.CylinderGeometry(0.12, 0.12, 0.18, 10), m: M(0.55 + (i % 2) * 0.22, 0.12, 0.55 + Math.floor(i / 2) * 0.2, Math.PI / 2, 0, 0), c: '#d8b860' });
+        for (let i = 0; i < 3; i++) P.push({ g: new THREE.CylinderGeometry(0.12, 0.12, 0.18, 10), m: M(0.55 + (i % 2) * 0.22, 0.12, 0.6 + Math.floor(i / 2) * 0.2, R90, 0, 0), c: '#d8b860' });
         if (e === 0) {
-          for (const [x, z] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) cyl(0.03, 0.04, 0.3, x, 0, z, '#5a3d1a', 6);
-          box(0.7, 0.3, 0.7, 0, 0.3, 0, '#9a7650'); cone(0.6, 0.45, 0, 0.6, 0, '#c9a860', 12);
+          for (const [x, z] of [[-0.35, -0.45], [0.25, -0.45], [-0.35, 0.05], [0.25, 0.05]]) post(x, z, 0.32, WOODD, 0.03);
+          box(0.74, 0.04, 0.64, -0.05, 0.32, -0.2, WOOD); lathe([[0.32, 0], [0.34, 0.25], [0.3, 0.3]], -0.05, 0.36, -0.2, '#9a7650', 10, 0.12); lathe([[0.5, 0], [0.32, 0.16], [0.08, 0.42], [0, 0.46]], -0.05, 0.64, -0.2, THATCH, 10, 0.12);
+          hay(-0.6, 0.55, 0.16, 0.36); hay(-0.3, 0.68, 0.13, 0.3); hay(0.62, -0.55, 0.15, 0.32);
+          for (const x of [0.3, 0.75]) post(x, 0.2, 0.32, WOODD, 0.015); box(0.5, 0.02, 0.02, 0.52, 0.3, 0.2, WOODD, 0); for (let i = 0; i < 4; i++) box(0.04, 0.16, 0.03, 0.35 + i * 0.11, 0.13, 0.2, '#c9a860', 0.2);
+          post(-0.75, -0.2, 0.42, WOODD, 0.02); box(0.3, 0.03, 0.03, -0.75, 0.32, -0.2, WOODD, 0); ball(0.05, -0.75, 0.46, -0.2, '#d8b860', 6); box(0.14, 0.1, 0.02, -0.75, 0.22, -0.19, col, 0);
           break;
         }
-        const wl = e >= 4 ? '#c8ccd2' : '#a8402c';
-        box(1.0, 0.48, 0.85, -0.1, 0, -0.1, wl);
-        box(0.42, 0.36, 0.03, -0.1, 0, 0.33, e >= 4 ? '#5a6068' : '#6a2214', 0);
-        box(0.44, 0.03, 0.035, -0.1, 0.36, 0.34, '#f2ead8', 0);
-        gable(1.12, 1.0, 0.42, -0.1, 0.48, -0.1, e >= 4 ? '#6a7078' : '#5a4a3a');
-        if (e >= 2) { cyl(0.2, 0.2, 0.95 + e * 0.05, -0.75, 0, 0.45, e >= 4 ? '#dfe3e8' : '#c8b8a0', 14); dome(0.2, -0.75, 0.95 + e * 0.05, 0.45, e >= 4 ? '#b8c0c8' : '#7a3a28'); }
-        break;
+        if (e === 1) {
+          box(0.8, 0.38, 0.6, -0.3, 0, -0.4, W0); box(0.84, 0.05, 0.64, -0.3, 0.38, -0.4, shade(W0, 0.08), 0);
+          for (const [x, z] of [[-0.05, -0.15], [0.35, -0.15], [-0.05, -0.65], [0.35, -0.65]]) post(x, z, 0.36, WOODD, 0.015);
+          add(new THREE.BoxGeometry(0.46, 0.02, 0.56), M(0.15, 0.37, -0.4, 0.1, 0, 0), col, 0);
+          sdoor(-0.45, -0.095, 0.16, 0.26, 0); wrow(-0.15, -0.095, 0, 1, 0, 0.2, 0.08, 0.08, 0);
+          for (const [x, z, r] of [[0.55, -0.55, 0.2], [0.65, -0.05, 0.17], [-0.65, 0.25, 0.18]]) { lathe([[r, 0], [r * 1.05, r * 0.6], [r * 0.85, r * 1.3], [r * 0.4, r * 1.8], [0, r * 2.0]], x, 0.04, z, '#d4b88a', 10, 0.1); box(r * 0.5, r * 0.5, 0.03, x, 0.04 + r * 1.1, z + r * 0.85, dark, 0); }
+          cyl(0.3, 0.3, 0.02, -0.1, 0.04, 0.35, '#c8b48a', 12); post(-0.1, 0.35, 0.3, WOODD, 0.02); add(new THREE.BoxGeometry(0.5, 0.025, 0.025), M(-0.1, 0.25, 0.35, 0, 0.5, 0), WOODD, 0);
+          break;
+        }
+        if (e <= 3) {
+          box(0.95, 0.42, 0.7, -0.15, 0, -0.35, e === 2 ? '#8a6a44' : '#a8402c', 0.08);
+          if (e === 2) timber(-0.15, 0.0, 0, 0.95, 0, 0.42, 4);
+          roof(1.08, 0.86, 0.42, -0.15, 0.42, -0.35, e === 2 ? THATCH : '#5a4a3a');
+          sdoor(-0.15, 0.0, 0.34, 0.32, 0, e === 2 ? WOODD : '#f2ead8'); for (const r of [0.75, -0.75]) add(new THREE.BoxGeometry(0.022, 0.44, 0.015), M(-0.15, 0.16, 0.03, 0, 0, r), e === 2 ? '#9a7442' : '#f2ead8', 0);
+          sdoor(0.33, -0.35, 0.14, 0.14, R90, null, 0.5);
+          if (e === 2) { // post windmill
+            const mx = 0.55, mz = -0.45; for (const a of [0, 2.1, 4.2]) add(new THREE.BoxGeometry(0.03, 0.4, 0.03), M(mx + Math.cos(a) * 0.12, 0.17, mz + Math.sin(a) * 0.12, Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5), WOODD, 0);
+            post(mx, mz, 0.5, WOODD, 0.04); box(0.3, 0.38, 0.32, mx, 0.45, mz, WOOD, 0.1); roof(0.34, 0.36, 0.16, mx, 0.83, mz, '#6a4a2a', 1, R90); sails(mx + 0.17, 0.72, mz + 0.17, PI / 4, 0.48);
+          } else { // tower mill
+            const mx = 0.55, mz = -0.45; frus(0.45, 0.45, 0.85, 0.7, mx, 0, mz, '#e8e0cc'); add(new THREE.CylinderGeometry(0.2, 0.2, 0.2, 8), M(mx, 0.95, mz), '#5c6672', 0); cone(0.22, 0.18, mx, 1.05, mz, '#5c6672', 8); sdoor(mx, mz + 0.22, 0.12, 0.2, 0); sails(mx + 0.17, 0.95, mz + 0.17, PI / 4, 0.55, '#f2ead8'); box(0.08, 0.06, 0.02, mx + 0.23, 0.6, mz, col, 0); P[P.length - 1].m = M(mx + 0.2, 0.6, mz + 0.02, 0, R90, 0);
+          }
+          hay(-0.65, 0.4, 0.14, 0.3); hay(-0.35, 0.5, 0.12, 0.26);
+          fenceX(-0.95, 0.3, 0.92, 0.14, 8); flag(-0.85, 0, -0.2, 0.6); break;
+        }
+        if (e === 4) {
+          const gp = [[-0.42, 0], [0.42, 0], [0.42, 0.42], [0.3, 0.66], [0, 0.78], [-0.3, 0.66], [-0.42, 0.42]];
+          ext(gp, 0.95, -0.2, 0, -0.35, R90, '#a8402c', 0.06);
+          ext([[-0.45, 0.4], [-0.32, 0.67], [0, 0.8], [0.32, 0.67], [0.45, 0.4], [0.45, 0.44], [0.32, 0.71], [0, 0.84], [-0.32, 0.71], [-0.45, 0.44]], 1.0, -0.2, 0, -0.35, R90, '#4a4a4a');
+          sdoor(0.285, -0.35, 0.36, 0.36, R90, '#f2ead8'); for (const r of [0.8, -0.8]) add(new THREE.BoxGeometry(0.022, 0.48, 0.015), M(0.305, 0.18, -0.35, 0, R90, r), '#f2ead8', 0);
+          sdoor(0.285, -0.35, 0.14, 0.12, R90, '#f2ead8', 0.5); wrow(-0.2, 0.075, 0, 2, 0.5, 0.25, 0.1, 0.12, 3);
+          cyl(0.2, 0.2, 1.25, -0.72, 0.04, 0.3, '#dfe3e8', 12); dome(0.2, -0.72, 1.29, 0.3, '#b8c0c8'); for (let i = 1; i < 5; i++) shaft(0.205, 0.205, 0.02, -0.72, 0.04 + i * 0.25, 0.3, '#9aa3ac', 12); shaft(0.206, 0.206, 0.05, -0.72, 0.9, 0.3, col, 12);
+          const px = 0.62, pz = 0.25; for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add(new THREE.BoxGeometry(0.02, 0.95, 0.02), M(px + a * 0.06, 0.47, pz + b * 0.06, b * 0.1, 0, -a * 0.1), STEELD, 0);
+          wheel(px + 0.05, 0.95, pz + 0.05, PI / 4, 0.17, '#c8ccd2', 6); box(0.2, 0.04, 0.02, px - 0.08, 0.95, pz - 0.08, STEELD, 0); P[P.length - 1].m = M(px - 0.08, 0.95, pz - 0.08, 0, PI / 4, 0);
+          break;
+        }
+        for (const [x, z, r] of [[-0.4, -0.4, 0.42], [0.45, -0.45, 0.3]]) { lathe([[r, 0], [r * 0.95, r * 0.35], [r * 0.7, r * 0.75], [r * 0.35, r * 0.95], [0, r]], x, 0.04, z, '#a8e8c8', 12, 0.02); for (let i = 0; i < 3; i++) add(new THREE.TorusGeometry(r * (0.98 - i * 0.18), 0.012, 3, 14, PI), M(x, 0.04, z, 0, i * PI / 3, 0), '#e8eef4', 0); box(r * 1.2, 0.08, r * 1.2, x, 0.04, z, '#5aa04a', 0.2); }
+        cyl(0.2, 0.2, 1.3, -0.55, 0.04, 0.4, WHITE, 8); for (let i = 0; i < 4; i++) shaft(0.205, 0.205, 0.12, -0.55, 0.15 + i * 0.28, 0.4, '#5fc04a', 8); cone(0.2, 0.15, -0.55, 1.34, 0.4, col, 8); ball(0.04, -0.55, 1.52, 0.4, CYAN, 6);
+        torus(0.25, 0.02, 0.1, 0.06, 0.25, CYAN, 12); break;
       }
       case 'tc': {
-        pad(1.45, e >= 4 ? '#8c9096' : '#8a7356');
         if (e === 0) {
-          cyl(1.0, 1.05, 0.5, 0, 0, 0, '#8a6a42', 16); cone(1.35, 0.9, 0, 0.5, 0, '#c9a860', 18);
-          cyl(0.45, 0.45, 0.35, 0, 0.9, 0, '#8a6a42', 12); cone(0.65, 0.6, 0, 1.25, 0, '#d6b766', 14);
-          door(0, 0.98, 0.26, 0.34);
-          for (let i = 0; i < 3; i++) cyl(0.05, 0.05, 0.9, -1.2, 0, -0.6 + i * 0.4, '#6b4a2b', 6);
-          flag(0, 1.8, 0, 0.5); break;
+          pad(1.45, '#7a6646');
+          shaft(0.95, 1.0, 0.45, 0, 0, -0.15, '#8a6a42', 14);
+          for (let i = 0; i < 14; i++) { const a = i / 14 * PI * 2; shaft(0.035, 0.035, 0.48, Math.cos(a) * 1.0, 0, -0.15 + Math.sin(a) * 1.0, '#6b4a2b', 4); }
+          lathe([[1.3, 0], [1.02, 0.26], [0.97, 0.29], [0.66, 0.6], [0.6, 0.62], [0.3, 0.92], [0.12, 1.05], [0, 1.08]], 0, 0.42, -0.15, THATCH, 14, 0.12);
+          shaft(0.12, 0.12, 0.12, 0, 1.45, -0.15, '#5e3f22', 6);
+          ext([[-0.2, 0], [0.2, 0], [0.2, 0.25], [0, 0.38], [-0.2, 0.25]], 0.5, 0, 0, 0.95, 0, '#8a6a42'); roof(0.56, 0.56, 0.2, 0, 0.25, 0.97, THATCH, 1, R90); sdoor(0, 1.21, 0.2, 0.26, 0);
+          for (const sd of [-1, 1]) { const g1 = new THREE.TorusGeometry(0.34, 0.035, 4, 8, PI * 0.85); add(g1, M(sd * 0.16, 0.04, 1.32, 0, R90, R90 * 0.15), '#efe6cf', 0); }
+          hut(-1.0, 0.85, 0.26, 0.24); hut(1.05, 0.75, 0.24, 0.22); hut(-1.05, -1.0, 0.24, 0.22);
+          totem(1.2, 1.25, 0.8); totem(-0.5, 1.3, 0.6); firepit(0.55, 1.25);
+          for (let i = 0; i < 3; i++) add(new THREE.BoxGeometry(0.35, 0.025, 0.25), M(1.15, 0.15 + i * 0.01, -0.85 + i * 0.32, 0.5, 0.3, 0), '#b08a5a', 0.15);
+          flag(0, 1.5, -0.15, 0.55); break;
         }
-        const h = 0.72;
-        box(2.1, h, 2.1, 0, 0, 0, wall);
-        for (let i = 0; i < 4; i++) { win(-0.7 + i * 0.47, h * 0.55, 1.06); win(1.06, h * 0.55, -0.7 + i * 0.47, Math.PI / 2); }
-        door(0.0, 1.07, 0.32, 0.42);
-        box(1.2, 0.55, 1.2, 0, h, 0, shade(wall, 0.05) || wall);
-        for (let i = 0; i < 2; i++) { win(-0.25 + i * 0.5, h + 0.3, 0.61); win(0.61, h + 0.3, -0.25 + i * 0.5, Math.PI / 2); }
-        if (e === 2) { for (const [x, z] of [[-1.05, -1.05], [1.05, -1.05], [-1.05, 1.05], [1.05, 1.05]]) { cyl(0.2, 0.22, 1.1, x, 0, z, '#9a958c', 10); cone(0.28, 0.4, x, 1.1, z, '#b2452f', 10); } for (let i = 0; i < 8; i++) box(0.14, 0.12, 0.14, -0.9 + i * 0.26, h, 1.02, wall); }
-        if (e === 1 || e === 4) box(1.3, 0.06, 1.3, 0, h + 0.55, 0, e === 4 ? '#5a5a5a' : top);
-        else if (e === 5) dome(0.75, 0, h + 0.55, 0, '#8fe6f2');
-        else hip(1.5, 1.5, 0.55, 0, h + 0.55, 0, roofA);
-        if (e === 4) for (let i = 0; i < 3; i++) cyl(0.05, 0.05, h, -0.6 + i * 0.6, 0, 1.08, '#e8e4dc', 8);
-        flag(0, h + 0.55 + (e === 5 ? 0.75 : e === 1 || e === 4 ? 0.06 : 0.55), 0, 0.55);
+        if (e === 1) {
+          pad(1.45, '#bfae86');
+          frus(2.75, 2.6, 0.18, 0.96, 0, 0, -0.1, shade(W0, -0.08));
+          box(2.1, 0.56, 1.2, 0, 0.18, -0.5, W0); box(2.2, 0.08, 1.3, 0, 0.74, -0.5, shade(W0, 0.1), 0);
+          cren(2.2, 1.3, 0, 0.82, -0.5, shade(W0, -0.05), 0.09, 0.08);
+          colsX(7, -0.95, 0.95, 0.25, 0.18, 0.56, 0.045, '#f4ead0'); box(2.1, 0.08, 0.28, 0, 0.74, 0.2, '#f4ead0', 0); box(2.1, 0.03, 0.29, 0, 0.7, 0.2, col, 0);
+          box(2.1, 0.04, 0.28, 0, 0.18, 0.2, '#e8dcbc', 0);
+          adoor(0, 0.105, 0.26, 0.38, 0, GOLD, 0.18); wrow(0, 0.105, 0, 2, 1.2, 0.36, 0.1, 0.16, 0);
+          frus(1.1, 0.9, 0.3, 0.82, 0, 0.82, -0.55, W0); frus(0.8, 0.65, 0.28, 0.8, 0, 1.12, -0.55, shade(W0, 0.05)); box(0.42, 0.24, 0.36, 0, 1.4, -0.55, '#f4ead0'); hipR(0.5, 0.44, 0.14, 0, 1.64, -0.55, R0);
+          banner(0, 1.36, -0.37, 0, 0.18, 0.2);
+          for (const x of [-0.9, 0.9]) { frus(0.13, 0.13, 0.75, 0.6, x, 0.18, 0.75, '#e8dcbc'); frus(0.08, 0.08, 0.1, 0, x, 0.93, 0.75, GOLD); }
+          for (let i = 0; i < 4; i++) box(0.6, 0.045, 0.09, 0, 0.045 * i, 1.18 - i * 0.08, '#e8dcbc', 0);
+          for (const x of [-1.15, 1.15]) { cyl(0.09, 0.07, 0.12, x, 0.18, 0.2, '#9a7a50', 8); flame(x, 0.2, 0.3); }
+          flag(0.85, 0.82, -0.9, 0.6); flag(-0.85, 0.82, -0.9, 0.6); break;
+        }
+        if (e === 2) {
+          pad(1.45, '#8f887a');
+          box(2.0, 0.42, 1.25, -0.35, 0, -0.35, STONE, 0.12);
+          for (let i = 0; i < 5; i++) adoor(-1.15 + i * 0.4, 0.275, 0.24, 0.34, 0, STONEL);
+          adoor(0.655, -0.35, 0.24, 0.34, R90, STONEL);
+          box(2.1, 0.46, 1.35, -0.35, 0.42, -0.35, PLASTER, 0.04);
+          timber(-0.35, 0.325, 0, 2.1, 0.42, 0.46, 8); timber(0.7, -0.35, R90, 1.35, 0.42, 0.46, 5);
+          wrow(-0.35, 0.33, 0, 5, 1.6, 0.55, 0.12, 0.18, 0); wrow(0.705, -0.35, R90, 3, 0.8, 0.55, 0.12, 0.18, 0);
+          roof(2.24, 1.5, 0.72, -0.35, 0.88, -0.35, R0); box(2.26, 0.04, 0.06, -0.35, 1.6, -0.35, col, 0);
+          for (const x of [-0.95, -0.35]) { ext([[-0.16, 0], [0.16, 0], [0, 0.3]], 0.28, x, 0.88, 0.37, 0, PLASTER); roof(0.32, 0.4, 0.32, x, 0.88, 0.32, R0, 1, R90); wrow(x, 0.515, 0, 1, 0, 0.92, 0.09, 0.13, 0); }
+          const bx = 1.0, bz = 0.35;
+          box(0.62, 1.55, 0.62, bx, 0, bz, STONE, 0.1); box(0.68, 0.06, 0.68, bx, 1.55, bz, STONEL, 0); for (const [fx, fz, r] of [[bx, bz + 0.315, 0], [bx + 0.315, bz, R90]]) { adoor(fx, fz, 0.22, 0.32, r, STONEL, 0.0); arch(fx + (r ? 0.01 : 0), 1.15, fz + (r ? 0 : 0.01), 0.16, 0.28, 0.03, r, dark); clock(fx + (r ? 0.015 : 0), 0.85, fz + (r ? 0 : 0.015), r, 0.12); }
+          cren(0.68, 0.68, bx, 1.61, bz, STONE, 0.09); spire(0.36, 0.85, bx, 1.61, bz, R0, 4); P[P.length - 1].m = M(bx, 1.61 + 0.425, bz, 0, PI / 4, 0);
+          ball(0.04, bx, 2.48, bz, GOLD, 6); flag(bx, 2.5, bz, 0.4);
+          lathe([[0.22, 0], [0.24, 0.14], [0.2, 0.15]], -0.8, 0.04, 0.95, STONEL, 10); cyl(0.19, 0.19, 0.13, -0.8, 0.04, 0.95, '#4a8ab8', 10); post(-0.8, 0.95, 0.35, STONE, 0.03);
+          banner(-0.55, 0.85, 0.335, 0, 0.13, 0.25); banner(0.15, 0.85, 0.335, 0, 0.13, 0.25); break;
+        }
+        if (e === 3) {
+          pad(1.45, '#b8ae98');
+          box(1.5, 0.35, 1.1, 0, 0, -0.35, shade(W0, -0.1)); box(1.5, 0.55, 1.1, 0, 0.35, -0.35, W0, 0.03); box(1.58, 0.06, 1.18, 0, 0.9, -0.35, '#f8f4ea', 0); box(1.54, 0.03, 1.14, 0, 0.35, -0.35, '#f8f4ea', 0);
+          for (let i = 0; i < 5; i++) adoor(-0.6 + i * 0.3, 0.205, 0.18, 0.28, 0, '#f4efe2');
+          wrow(0, 0.205, 0, 5, 1.2, 0.48, 0.12, 0.24, 1); for (let i = 0; i < 5; i++) roof(0.18, 0.04, 0.06, -0.6 + i * 0.3, 0.8, 0.23, '#f8f4ea', 1, 0);
+          frus(1.58, 1.18, 0.34, 0.75, 0, 0.96, -0.35, R0);
+          for (const sd of [-1, 1]) { const wx = sd * 1.1; box(0.62, 0.75, 1.0, wx, 0, -0.45, W0, 0.03); box(0.66, 0.05, 1.04, wx, 0.75, -0.45, '#f8f4ea', 0); frus(0.66, 1.04, 0.34, 0.6, wx, 0.8, -0.45, R0); wrow(wx, 0.055, 0, 2, 0.3, 0.42, 0.11, 0.2, 2); wrow(wx, 0.055, 0, 1, 0, 0.08, 0.12, 0.2, 2); }
+          wrow(1.415, -0.45, R90, 3, 0.6, 0.42, 0.11, 0.2, 2);
+          box(0.62, 0.12, 0.2, 0, 0.9, 0.12, '#f8f4ea', 0); roof(0.2, 0.66, 0.22, 0, 1.02, 0.12, '#f8f4ea', 1, R90); banner(0, 0.84, 0.215, 0, 0.18, 0.22);
+          const ty = 1.3; box(0.46, 0.52, 0.46, 0, 0.96, -0.4, W0); box(0.5, 0.04, 0.5, 0, ty + 0.18, -0.4, '#f8f4ea', 0); clock(0, ty, -0.165, 0, 0.13); clock(0.235, ty, -0.4, R90, 0.13);
+          cupola(0, ty + 0.22, -0.4, 0.2, COPPER); flag(0, ty + 0.75, -0.4, 0.45);
+          lathe([[0.3, 0], [0.32, 0.1], [0.28, 0.12]], 0, 0.04, 0.95, STONEL, 12); cyl(0.27, 0.27, 0.1, 0, 0.04, 0.95, '#5a9ac8', 12); lathe([[0.04, 0], [0.04, 0.2], [0.1, 0.22], [0.02, 0.3], [0, 0.32]], 0, 0.1, 0.95, STONEL, 8);
+          for (const x of [-0.8, 0.8]) lamp(x, 0.85, 0.4); steps(3, 0.7, 0, 0.23, 0); break;
+        }
+        if (e === 4) {
+          pad(1.45, '#9a9a94');
+          box(2.3, 0.85, 1.2, 0, 0, -0.45, BRICK, 0.06); box(2.36, 0.07, 1.26, 0, 0.85, -0.45, '#e8e2d8', 0); box(2.32, 0.12, 1.22, 0, 0, -0.45, '#d8d2c8', 0); box(2.32, 0.03, 1.22, 0, 0.42, -0.45, '#e8e2d8', 0);
+          for (const yy of [0.18, 0.55]) { wrow(-0.72, 0.155, 0, 3, 0.6, yy, 0.12, 0.2, 3); wrow(0.72, 0.155, 0, 3, 0.6, yy, 0.12, 0.2, 3); wrow(1.155, -0.45, R90, 3, 0.75, yy, 0.12, 0.2, 3); }
+          box(0.9, 0.08, 0.42, 0, 0.0, 0.3, '#e8e2d8'); colsX(4, -0.36, 0.36, 0.42, 0.08, 0.68, 0.04, '#f2efe8'); box(0.92, 0.08, 0.42, 0, 0.76, 0.3, '#f2efe8', 0); roof(0.42, 0.96, 0.24, 0, 0.84, 0.3, '#f2efe8', 1, R90);
+          sdoor(0, 0.16, 0.22, 0.38, 0, '#d8d2c8', 0.08); steps(3, 0.9, 0, 0.53, 0);
+          const tz = -0.55; box(0.56, 1.55, 0.56, 0, 0.85, tz, BRICK, 0.06); box(0.62, 0.06, 0.62, 0, 2.0, tz, '#e8e2d8', 0); for (const [fx, fz, r] of [[0, tz + 0.285, 0], [0.285, tz, R90]]) { clock(fx, 1.75, fz, r, 0.16); wrow(fx, fz, r, 1, 0, 1.15, 0.1, 0.3, 1); }
+          lathe([[0.3, 0], [0.28, 0.12], [0.2, 0.3], [0.06, 0.45], [0.02, 0.6], [0, 0.62]], 0, 2.06, tz, COPPER, 8);
+          for (const x of [-1.05, 1.05]) { pole(x, 0, 0.95, 1.1, '#cfd3d6'); box(0.3, 0.18, 0.015, x + 0.16, 0.88, 0.95, col, 0); }
+          hedge(0.6, 0.12, -0.75, 0.75); hedge(0.6, 0.12, 0.75, 0.75); break;
+        }
+        pad(1.45, '#c8d2dc');
+        lathe([[1.4, 0], [1.4, 0.08], [1.2, 0.14], [1.1, 0.2]], 0, 0.04, 0, '#dfe6ee', 16); torus(1.25, 0.025, 0, 0.17, 0, CYAN, 24);
+        for (let i = 0; i < 3; i++) { const a = PI / 4 + i * 2 * PI / 3; ext([[-0.28, 0], [0.28, 0], [0.18, 0.32], [-0.18, 0.32]], 0.9, Math.sin(a) * 0.7, 0.2, Math.cos(a) * 0.7, a, WHITE); box(0.38, 0.05, 0.92, Math.sin(a) * 0.7, 0.4, Math.cos(a) * 0.7, CYAN, 0); P[P.length - 1].m = M(Math.sin(a) * 0.7, 0.42, Math.cos(a) * 0.7, 0, a, 0); }
+        lathe([[0.55, 0], [0.5, 0.3], [0.38, 0.6], [0.24, 1.3], [0.12, 2.0], [0.03, 2.45], [0, 2.5]], 0, 0.2, 0, WHITE, 10);
+        shaft(0.5, 0.48, 0.12, 0, 0.45, 0, CYAN, 10); shaft(0.25, 0.24, 0.1, 0, 1.4, 0, CYAN, 10);
+        torus(0.55, 0.035, 0, 1.2, 0, col, 20); torus(0.38, 0.03, 0, 1.75, 0, col, 16); ball(0.08, 0, 2.75, 0, CYAN, 8);
+        sdoor(0, 0.53, 0.2, 0.3, 0, null, 0.2);
         break;
       }
       case 'bar': {
-        pad(1.45, '#8a7356');
-        const h = 0.6;
-        box(1.9, h, 1.3, -0.1, 0, -0.3, wall);
-        for (let i = 0; i < 3; i++) win(-0.6 + i * 0.5, h * 0.6, 0.36);
-        door(0.55, 0.36, 0.26, 0.38);
-        if (e === 5) dome(0.7, -0.1, h, -0.3, '#8fe6f2'); else if (e === 1 || e === 4) box(2.0, 0.08, 1.4, -0.1, h, -0.3, e === 4 ? '#5a5a5a' : top); else hip(2.1, 1.5, 0.5, -0.1, h, -0.3, roofA);
-        // training yard
-        for (let i = 0; i < 9; i++) box(0.035, 0.2, 0.035, -1.3 + i * 0.32, 0, 1.3, '#6a4a2a', 0);
-        box(2.6, 0.03, 0.03, -0.02, 0.16, 1.3, '#6a4a2a', 0);
-        for (const [x, z] of [[0.6, 0.85], [1.0, 1.0]]) { cyl(0.025, 0.025, 0.42, x, 0, z, '#6a4a2a', 5); P.push({ g: new THREE.SphereGeometry(0.09, 8, 6), m: M(x, 0.38, z, 0, 0, 0, 1, 1.3, 1), c: '#d8b860' }); }
-        P.push({ g: new THREE.CylinderGeometry(0.16, 0.16, 0.03, 14), m: M(-0.4, 0.3, 1.0, Math.PI / 2, 0, 0), c: '#f2ead8' });
-        P.push({ g: new THREE.CylinderGeometry(0.08, 0.08, 0.035, 12), m: M(-0.4, 0.3, 1.01, Math.PI / 2, 0, 0), c: '#c0392b' });
-        flag(-0.9, h + 0.1, -0.9, 0.7);
+        if (e === 0) {
+          pad(1.45, '#7a6646');
+          tent(-0.65, -0.65, 0.42, 0.75, '#b89a6a'); tent(0.35, -0.85, 0.36, 0.65, '#a88a5a'); tent(-0.95, 0.35, 0.34, 0.6, '#c0a070');
+          const ps = []; for (let i = 0; i < 12; i++) ps.push([-1.35 + i * 0.245, -1.35]); for (let i = 1; i < 11; i++) ps.push([-1.35, -1.35 + i * 0.245]); stakes(ps, 0.45);
+          firepit(0.2, 0.15); totem(0.9, -0.2, 0.95); rack(0.75, 0.75, 0); dummy(0.15, 0.95); dummy(-0.35, 1.05);
+          for (let i = 0; i < 3; i++) box(0.3, 0.04, 0.08, -0.2 + i * 0.05, 0.04, 0.45 + i * 0.1, '#7a5a38', 0.1);
+          flag(1.2, 0, 0.3, 0.9); break;
+        }
+        if (e === 1) {
+          pad(1.45, '#bfae86');
+          box(2.2, 0.55, 0.85, -0.15, 0, -0.95, W0); box(0.85, 0.55, 1.2, -0.85, 0, 0.05, W0);
+          cren(2.2, 0.85, -0.15, 0.55, -0.95, shade(W0, -0.06), 0.09, 0.09); cren(0.85, 1.2, -0.85, 0.55, 0.05, shade(W0, -0.06), 0.09, 0.09);
+          box(1.3, 0.05, 0.4, 0.33, 0.5, -0.33, shade(W0, 0.1), 0); colsX(5, -0.25, 0.92, -0.17, 0, 0.5, 0.04, '#f4ead0');
+          sdoor(0.3, -0.52, 0.22, 0.34, 0); wrow(0.3, -0.52, 0, 2, 1.0, 0.25, 0.08, 0.12, 0); wrow(-0.42, 0.05, R90, 3, 0.8, 0.25, 0.08, 0.12, 0);
+          for (let i = 0; i < 4; i++) { add(new THREE.CylinderGeometry(0.09, 0.09, 0.025, 10), M(-0.25 + i * 0.38, 0.38, -0.51, R90, 0, 0), '#c8a040', 0); ball(0.025, -0.25 + i * 0.38, 0.38, -0.49, col, 5); }
+          box(1.5, 0.015, 1.4, 0.55, 0.04, 0.55, '#d8c494', 0.2); dummy(0.3, 0.55); dummy(0.75, 0.7); dummy(1.1, 0.35); rack(1.2, 1.05, 0);
+          pole(-0.2, 0, 0.95, 1.2, '#8a6a3a'); ball(0.07, -0.2, 1.24, 0.95, GOLD, 8); box(0.34, 0.03, 0.03, -0.2, 1.1, 0.95, GOLD, 0); box(0.3, 0.32, 0.015, -0.2, 0.75, 0.96, col, 0);
+          flag(-1.15, 0.55, -1.2, 0.6); break;
+        }
+        if (e === 2) {
+          pad(1.45, '#857759');
+          box(2.2, 0.42, 0.95, -0.15, 0, -0.85, STONE, 0.12); box(2.26, 0.4, 1.0, -0.15, 0.42, -0.85, PLASTER, 0.04);
+          timber(-0.15, -0.35, 0, 2.26, 0.42, 0.4, 9); timber(0.98, -0.85, R90, 1.0, 0.42, 0.4, 4);
+          roof(2.4, 1.24, 0.6, -0.15, 0.82, -0.85, R0); box(2.42, 0.04, 0.06, -0.15, 1.42, -0.85, col, 0);
+          adoor(0.3, -0.37, 0.28, 0.38, 0, STONEL); wrow(-0.15, -0.37, 0, 4, 1.8, 0.12, 0.08, 0.16, 1); wrow(-0.15, -0.33, 0, 6, 1.9, 0.5, 0.1, 0.14, 0);
+          const tx = -1.0, tz = 0.95; shaft(0.25, 0.27, 1.1, tx, 0, tz, STONE, 10); shaft(0.3, 0.27, 0.12, tx, 1.0, tz, STONE, 10); crenR(0.27, tx, 1.12, tz, STONE, 8, 0.08); spire(0.3, 0.45, tx, 1.12, tz, R0, 8); for (let i = 0; i < 2; i++) box(0.04, 0.12, 0.02, tx + 0.18, 0.4 + i * 0.35, tz + 0.18, dark, 0), P[P.length - 1].m = M(tx + 0.18, 0.46 + i * 0.35, tz + 0.19, 0, PI / 4, 0);
+          fenceX(-0.7, 1.4, 1.38, 0.2, 10); fenceZ(-0.2, 1.38, 1.4, 0.2, 8);
+          target(0.95, -0.05, 0); target(1.25, -0.05, 0); dummy(0.2, 0.7); dummy(0.55, 0.95); rack(-0.3, 0.2, 0);
+          banner(-0.8, 0.8, -0.33, 0, 0.14, 0.3); banner(0.85, 0.8, -0.33, 0, 0.14, 0.3); flag(tx, 1.57, tz, 0.5); break;
+        }
+        if (e === 3) {
+          pad(1.45, '#a89c84');
+          box(2.5, 0.3, 0.95, 0, 0, -0.85, shade(W0, -0.12)); box(2.5, 0.5, 0.95, 0, 0.3, -0.85, W0, 0.03); box(2.56, 0.05, 1.0, 0, 0.8, -0.85, '#f8f4ea', 0); box(2.52, 0.03, 0.97, 0, 0.3, -0.85, '#f8f4ea', 0);
+          hipR(2.5, 0.95, 0.45, 0, 0.85, -0.85, R0);
+          box(0.7, 0.85, 0.06, 0, 0, -0.36, '#f4efe2', 0); roof(0.12, 0.8, 0.25, 0, 0.85, -0.33, '#f4efe2', 1, R90); P[P.length - 1].m = M(0, 0.85, -0.36, 0, R90, 0);
+          adoor(0, -0.33, 0.22, 0.38, 0, '#d8ccb0'); wrow(0, -0.37, 0, 8, 2.2, 0.08, 0.1, 0.16, 0); P.splice(P.length - 8 + 3, 2); wrow(0, -0.37, 0, 8, 2.2, 0.45, 0.1, 0.22, 2);
+          box(2.6, 0.012, 1.4, 0, 0.04, 0.55, '#c8bc9c', 0.2);
+          for (const x of [-1.0, 1.0]) { box(0.2, 0.42, 0.2, x, 0.04, 1.15, '#f4efe2', 0.02); for (let i = 0; i < 3; i++) box(0.205, 0.05, 0.205, x, 0.1 + i * 0.12, 1.15, col, 0); hipR(0.26, 0.26, 0.14, x, 0.46, 1.15, R0); sdoor(x, 1.25, 0.1, 0.28, 0, null, 0.04); }
+          pole(0, 0.04, 0.55, 1.5, '#cfd3d6'); box(0.4, 0.24, 0.015, 0.21, 1.25, 0.55, col, 0); ball(0.035, 0, 1.56, 0.55, GOLD, 6); box(0.4, 0.06, 0.4, 0, 0.04, 0.55, STONEL, 0);
+          for (const x of [-0.6, 0.6]) { add(new THREE.CylinderGeometry(0.035, 0.05, 0.36, 8), M(x, 0.18, 0.95, 0.4, 0, 0), '#3a3a3a', 0); for (const sd of [-0.07, 0.07]) add(new THREE.CylinderGeometry(0.08, 0.08, 0.02, 8), M(x + sd, 0.12, 1.0, 0, 0, R90), WOODD, 0); }
+          break;
+        }
+        if (e === 4) {
+          pad(1.45, '#8c9096');
+          box(2.4, 0.95, 0.9, 0, 0, -0.9, BRICK, 0.06); box(2.44, 0.06, 0.94, 0, 0.95, -0.9, '#d8d2c8', 0); box(2.44, 0.03, 0.94, 0, 0.32, -0.9, '#d8d2c8', 0); box(2.44, 0.03, 0.94, 0, 0.64, -0.9, '#d8d2c8', 0);
+          for (const yy of [0.1, 0.4, 0.72]) wrow(0, -0.445, 0, 9, 2.1, yy, 0.12, 0.17, 3); P.splice(P.length - 9 * 3 * 2 + 8, 2); sdoor(0, -0.44, 0.26, 0.3, 0, '#d8d2c8');
+          wrow(1.205, -0.9, R90, 3, 0.6, 0.4, 0.12, 0.17, 3); wrow(1.205, -0.9, R90, 3, 0.6, 0.72, 0.12, 0.17, 3);
+          for (const [x, z] of [[0.7, -1.1], [1.0, -1.1], [0.7, -0.8], [1.0, -0.8]]) shaft(0.015, 0.015, 0.3, x, 1.0, z, STEELD, 4); cyl(0.2, 0.2, 0.28, 0.85, 1.3, -0.95, '#9aa3ac', 10); cone(0.21, 0.1, 0.85, 1.58, -0.95, '#7d858d', 10);
+          box(2.6, 0.012, 1.45, 0, 0.04, 0.55, '#7d7a72', 0.15);
+          for (let i = 0; i < 4; i++) { add(new THREE.TorusGeometry(0.07, 0.03, 4, 8), M(-1.0 + i * 0.22, 0.07, 0.4 + (i % 2) * 0.18, R90, 0, 0), '#222', 0); add(new THREE.TorusGeometry(0.07, 0.03, 4, 8), M(-1.0 + i * 0.22, 0.07, 0.75 - (i % 2) * 0.18, R90, 0, 0), '#222', 0); }
+          box(0.6, 0.4, 0.06, 0.2, 0.04, 0.7, '#9a7442', 0.1); for (const x of [0.75, 1.15]) post(x, 0.45, 0.6, STEELD, 0.02); box(0.45, 0.025, 0.025, 0.95, 0.58, 0.45, STEELD, 0); for (let i = 0; i < 4; i++) box(0.03, 0.03, 0.4, 0.8 + i * 0.1, 0.5, 0.65, STEELD, 0), P[P.length - 1].m = M(0.8 + i * 0.1, 0.32, 0.65, 0.9, 0, 0);
+          pole(-1.2, 0.04, 1.2, 1.6, '#cfd3d6'); box(0.4, 0.24, 0.015, -0.99, 1.35, 1.2, col, 0);
+          box(0.36, 0.14, 0.22, 0.4, 0.04, 1.15, '#5a6a4a'); box(0.2, 0.1, 0.2, 0.33, 0.18, 1.15, '#4a5a3a'); for (const [x, z] of [[0.28, 1.04], [0.52, 1.04], [0.28, 1.26], [0.52, 1.26]]) add(new THREE.CylinderGeometry(0.045, 0.045, 0.035, 8), M(x, 0.08, z, R90, 0, 0), '#222', 0);
+          break;
+        }
+        pad(1.45, '#c8d2dc');
+        ext([[-1.2, 0], [1.2, 0], [1.2, 0.55], [0.9, 0.85], [-0.9, 0.85], [-1.2, 0.55]], 0.9, 0, 0.04, -0.9, 0, WHITE);
+        box(2.0, 0.06, 0.92, 0, 0.62, -0.9, CYAN, 0); box(2.42, 0.04, 0.92, 0, 0.3, -0.9, col, 0);
+        sdoor(0, -0.44, 0.3, 0.36, 0, null, 0.04); wrow(0, -0.445, 0, 6, 1.9, 0.14, 0.16, 0.1, 0); P.splice(P.length - 6 + 2, 2);
+        box(2.6, 0.012, 1.45, 0, 0.04, 0.55, '#aab6c2', 0.05); torus(0.45, 0.025, 0.35, 0.06, 0.55, CYAN, 20); torus(0.25, 0.02, 0.35, 0.065, 0.55, col, 16);
+        for (const [x, z] of [[0.95, 0.3], [0.95, 0.85]]) { post(x, z, 0.35, '#c8d3de', 0.02); add(new THREE.TorusGeometry(0.11, 0.015, 4, 12), M(x, 0.4, z, 0, R90 / 2, 0), CYAN, 0); }
+        pole(-1.0, 0.89, -1.0, 0.8, '#c8d3de'); dish(-1.0, 1.0, -1.0, 0.18); ball(0.035, -1.0, 1.7, -1.0, CYAN, 6);
+        lathe([[0.28, 0], [0.28, 0.05]], -0.85, 0.04, 0.85, '#9aa8b4', 12); torus(0.24, 0.02, -0.85, 0.1, 0.85, col, 16); flag(1.25, 0.04, -0.2, 0.8);
         break;
       }
       case 'fac': {
-        pad(1.45, e >= 3 ? '#8c9096' : '#8a7356');
-        const h = 0.66;
-        box(2.0, h, 1.5, 0, 0, -0.2, wall);
-        box(0.7, h * 0.8, 0.04, 0.3, 0, 0.56, '#241c14', 0);
-        for (let i = 0; i < 3; i++) win(-0.6 + i * 0.3, h * 0.65, 0.56);
-        if (e === 5) dome(0.8, 0, h, -0.2, '#8fe6f2'); else gable(2.12, 1.66, 0.5, 0, h, -0.2, e >= 3 ? '#5f666d' : roofA);
-        cyl(0.13, 0.16, e >= 3 ? 1.6 : 1.1, -0.75, 0, -0.65, e >= 3 ? '#8a5040' : '#7a6a5a', 10);
-        // crane and gears
-        cyl(0.04, 0.05, 1.3, 1.15, 0, -0.9, '#8a6a3a', 6); P.push({ g: new THREE.BoxGeometry(0.9, 0.05, 0.05), m: M(0.8, 1.28, -0.9, 0, 0, -0.35), c: '#8a6a3a', sh: 0 });
-        for (let i = 0; i < 3; i++) P.push({ g: new THREE.CylinderGeometry(0.13, 0.13, 0.05, 10), m: M(1.0 - i * 0.3, 0.13, 1.1, Math.PI / 2, 0, 0), c: '#5a4a3a' });
-        flag(0.9, h + 0.2, 0.3, 0.5);
-        break;
+        if (e <= 1) {
+          pad(1.45, '#8a7356');
+          for (const x of [-1.2, -0.4, 0.4]) for (const z of [-1.2, -0.2]) post(x, z, 0.6, WOODD, 0.04);
+          box(1.7, 0.05, 1.1, -0.4, 0.58, -0.7, WOODD, 0); roof(1.85, 1.3, 0.42, -0.4, 0.6, -0.7, e === 1 ? R0 : THATCH);
+          for (const x of [-0.95, -0.15]) { box(0.06, 0.06, 0.7, x, 0.12, -0.7, WOOD, 0); } box(0.85, 0.05, 0.06, -0.55, 0.12, -0.55, WOOD, 0); box(0.85, 0.05, 0.06, -0.55, 0.12, -0.85, WOOD, 0); add(new THREE.BoxGeometry(0.06, 0.55, 0.05), M(-0.55, 0.38, -0.7, 0, 0, -0.7), WOOD, 0); box(0.12, 0.06, 0.12, -0.36, 0.55, -0.7, '#8a8070');
+          for (let i = 0; i < 6; i++) add(new THREE.CylinderGeometry(0.05, 0.05, 0.7, 6), M(0.0 + (i % 3) * 0.11, 0.06 + Math.floor(i / 3) * 0.09, 0.85, 0, 0, R90), '#7a5232', 0.1);
+          const cx2 = 0.95, cz2 = 0.35; for (const s2 of [-1, 1]) add(new THREE.BoxGeometry(0.04, 1.2, 0.04), M(cx2, 0.58, cz2 + s2 * 0.15, s2 * 0.12, 0, 0), WOODD, 0); add(new THREE.BoxGeometry(0.04, 0.04, 0.32), M(cx2, 1.15, cz2), WOODD, 0);
+          add(new THREE.BoxGeometry(0.05, 0.05, 0.9), M(cx2 - 0.15, 1.15, cz2 - 0.3, 0, PI / 4, 0), WOODD, 0); shaft(0.006, 0.006, 0.6, cx2 - 0.45, 0.55, cz2 - 0.6, '#d8c8a0', 3); box(0.12, 0.12, 0.12, cx2 - 0.45, 0.43, cz2 - 0.6, '#8a8070');
+          wheel(cx2 + 0.12, 0.32, cz2, R90, 0.28, WOODD, 4);
+          { const kx = -0.65, kz = 0.65; box(0.6, 0.06, 0.06, kx, 0.1, kz - 0.14, WOOD, 0); box(0.6, 0.06, 0.06, kx, 0.1, kz + 0.14, WOOD, 0); for (const sd of [-0.14, 0.14]) for (const dx of [-0.22, 0.22]) add(new THREE.CylinderGeometry(0.08, 0.08, 0.03, 8), M(kx + dx, 0.08, kz + sd * 1.25, R90, 0, 0), WOODD, 0); for (const sd of [-0.12, 0.12]) add(new THREE.BoxGeometry(0.05, 0.36, 0.05), M(kx + 0.05, 0.28, kz + sd, 0, 0, 0.35), WOOD, 0); box(0.05, 0.05, 0.3, kx + 0.1, 0.42, kz, WOODD, 0); add(new THREE.BoxGeometry(0.04, 0.6, 0.04), M(kx - 0.05, 0.38, kz, 0, 0, 0.9), WOODD, 0); lathe([[0, 0], [0.07, 0.02], [0.07, 0.06]], kx - 0.3, 0.22, kz, WOODD, 6); ball(0.045, kx - 0.3, 0.27, kz, '#8a8070', 6); }
+          box(0.5, 0.06, 0.25, 0.15, 0.22, 0.25, WOOD, 0); for (const [a1, b1] of [[-0.2, -0.1], [0.2, -0.1], [-0.2, 0.1], [0.2, 0.1]]) post(0.15 + a1, 0.25 + b1, 0.22, WOODD, 0.015); box(0.15, 0.04, 0.06, 0.05, 0.28, 0.25, '#8a8070', 0);
+          banner(-0.4, 0.58, -0.13, 0, 0.14, 0.2); flag(-1.25, 0.6, -1.25, 0.5); break;
+        }
+        if (e === 2) {
+          pad(1.45, '#857759');
+          box(1.8, 0.75, 1.1, -0.35, 0, -0.7, STONE, 0.12); roof(1.95, 1.3, 0.55, -0.35, 0.75, -0.7, R0); box(1.97, 0.04, 0.06, -0.35, 1.3, -0.7, col, 0);
+          adoor(-0.35, -0.15, 0.6, 0.62, 0, STONEL); for (let i = 0; i < 4; i++) box(0.01, 0.4, 0.01, -0.55 + i * 0.13, 0, -0.13, '#5a3e24', 0); wrow(0.555, -0.7, R90, 2, 0.6, 0.35, 0.1, 0.18, 1); wrow(-0.35, -0.145, 0, 2, 1.3, 0.35, 0.1, 0.18, 1);
+          chim(-1.0, 0.75, -1.05, 0.85, STONE); box(0.16, 0.06, 0.16, -1.0, 1.6, -1.05, '#555', 0);
+          const tx = 0.35, tz = 0.55; for (const s2 of [-1, 1]) { add(new THREE.BoxGeometry(0.05, 0.85, 0.05), M(tx - 0.2, 0.42, tz + s2 * 0.12, s2 * 0.15, 0, 0.2), WOOD, 0); add(new THREE.BoxGeometry(0.05, 0.85, 0.05), M(tx + 0.2, 0.42, tz + s2 * 0.12, s2 * 0.15, 0, -0.2), WOOD, 0); }
+          box(0.7, 0.05, 0.05, tx, 0.06, tz - 0.17, WOOD, 0); box(0.7, 0.05, 0.05, tx, 0.06, tz + 0.17, WOOD, 0); add(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 6), M(tx, 0.82, tz, R90, 0, 0), WOODD, 0); add(new THREE.BoxGeometry(1.1, 0.045, 0.045), M(tx + 0.1, 0.9, tz, 0, 0, 0.35), WOOD, 0); box(0.18, 0.18, 0.18, tx - 0.3, 0.6, tz, '#8a8070', 0.1);
+          wheel(1.15, 0.35, -0.2, R90, 0.3, WOODD, 4); for (const s2 of [-1, 1]) add(new THREE.BoxGeometry(0.04, 0.7, 0.04), M(1.15, 0.35, -0.2 + s2 * 0.12, s2 * -0.1, 0, 0), WOODD, 0);
+          for (let i = 0; i < 5; i++) add(new THREE.CylinderGeometry(0.05, 0.05, 0.6, 6), M(-1.0 + (i % 3) * 0.11, 0.06 + Math.floor(i / 3) * 0.09, 0.9, 0, 0, R90), '#7a5232', 0.1);
+          flag(0.5, 0.75, -1.15, 0.6); break;
+        }
+        if (e === 3) {
+          pad(1.45, '#9a8e78');
+          box(1.9, 0.8, 1.2, -0.3, 0, -0.65, '#b5674a', 0.05); box(1.94, 0.06, 1.24, -0.3, 0.8, -0.65, STONEL, 0); hipR(1.9, 1.2, 0.45, -0.3, 0.86, -0.65, R0);
+          for (const [x, z] of [[-0.9, -0.95], [-0.3, -0.95]]) { shaft(0.1, 0.13, 1.55, x, 0, z, '#9a5a44', 8); shaft(0.13, 0.13, 0.06, x, 1.5, z, '#555', 8); }
+          adoor(-0.3, -0.05, 0.5, 0.55, 0, STONEL); wrow(-0.3, -0.045, 0, 4, 1.6, 0.45, 0.11, 0.2, 1); P.splice(P.length - 8 + 2, 4); wrow(0.655, -0.65, R90, 3, 0.8, 0.4, 0.11, 0.22, 1);
+          box(0.12, 0.25, 1.3, 0.85, 0, -0.55, '#5a9ac8', 0); box(0.2, 0.28, 0.06, 0.85, 0, -1.2, STONE);
+          const wg = new THREE.CylinderGeometry(0.42, 0.42, 0.12, 12, 1, true); add(wg, M(0.78, 0.45, -0.55, 0, 0, R90), WOODD, 0); for (let i = 0; i < 6; i++) add(new THREE.BoxGeometry(0.14, 0.86, 0.06), M(0.78, 0.45, -0.55, i * PI / 6, 0, 0), WOOD, 0); cyl(0.05, 0.05, 0.3, 0.7, 0.45, -0.55, '#555', 6); P[P.length - 1].m = M(0.7, 0.45, -0.55, 0, 0, R90);
+          for (let i = 0; i < 5; i++) add(new THREE.CylinderGeometry(0.045, 0.06, 0.55, 8), M(-0.9 + (i % 3) * 0.13, 0.08 + Math.floor(i / 3) * 0.1, 0.65, R90, 0, 0), '#3a3a3a', 0);
+          for (let i = 0; i < 6; i++) ball(0.05, 0.2 + (i % 3) * 0.1, 0.09 + Math.floor(i / 3) * 0.08, 0.95, '#2a2a2a', 6);
+          box(0.4, 0.04, 0.4, 0.55, 0.04, 0.7, '#7a6a5a'); flag(0.4, 0.86, -1.15, 0.6); banner(-0.75, 0.75, -0.045, 0, 0.14, 0.25); break;
+        }
+        if (e === 4) {
+          pad(1.45, '#8c9096');
+          box(2.2, 0.6, 1.3, -0.2, 0, -0.6, BRICK, 0.06);
+          ext([[-0.65, 0], [-0.65, 0.32], [-0.325, 0], [-0.325, 0.32], [0, 0], [0, 0.32], [0.325, 0], [0.325, 0.32], [0.65, 0]], 2.2, -0.2, 0.6, -0.6, R90, '#6a7078');
+          for (let i = 0; i < 4; i++) box(2.18, 0.26, 0.015, -0.2, 0.63, -1.25 + i * 0.325, '#8fc0d8', 0);
+          sdoor(-0.2, 0.05, 0.6, 0.48, 0, '#d8d2c8'); for (let i = 0; i < 5; i++) box(0.58, 0.012, 0.01, -0.2, 0.07 + i * 0.09, 0.083, '#4a5258', 0); wrow(-0.2, 0.055, 0, 4, 1.8, 0.2, 0.16, 0.22, 3); P.splice(P.length - 8 + 2, 4);
+          wrow(0.905, -0.6, R90, 4, 1.0, 0.2, 0.14, 0.25, 3);
+          for (const [x, z, h] of [[-1.0, -1.05, 2.0], [-0.55, -1.05, 1.7]]) { shaft(0.12, 0.16, h, x, 0, z, '#8a4030', 8); for (let k = 1; k < 4; k++) shaft(0.165 - k * 0.01, 0.165 - k * 0.01, 0.05, x, h * k / 4, z, '#d8d2c8', 8); shaft(0.13, 0.13, 0.08, x, h, z, '#333', 8); }
+          for (const z of [0.35, 1.2]) for (const x of [0.75, 1.3]) add(new THREE.BoxGeometry(0.05, 0.9, 0.05), M(x, 0.45, z), '#c8a020', 0); for (const z of [0.35, 1.2]) box(0.6, 0.06, 0.06, 1.02, 0.9, z, '#c8a020', 0); box(0.06, 0.08, 0.95, 1.02, 0.96, 0.78, '#c8a020', 0); shaft(0.006, 0.006, 0.4, 1.02, 0.55, 0.75, '#333', 3); box(0.1, 0.06, 0.1, 1.02, 0.5, 0.75, '#555');
+          for (let i = 0; i < 3; i++) box(0.28, 0.18, 0.2, 0.0 + i * 0.32, 0.04, 0.75, ['#8d969e', '#6a7078', '#9a7442'][i], 0.08);
+          const wx = 0.6, wz = -1.15; for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) shaft(0.015, 0.015, 0.4, wx + a * 0.1, 0.6, wz + b * 0.1, STEELD, 4); cyl(0.17, 0.17, 0.25, wx, 1.0, wz, '#9a7442', 10); cone(0.18, 0.1, wx, 1.25, wz, '#6a5a4a', 10);
+          banner(0.6, 0.55, 0.055, 0, 0.14, 0.2); flag(0.88, 0.04, 1.3, 0.7); break;
+        }
+        pad(1.45, '#c8d2dc');
+        ext([[-0.8, 0], [0.8, 0], [0.78, 0.25], [0.6, 0.55], [0.3, 0.72], [0, 0.76], [-0.3, 0.72], [-0.6, 0.55], [-0.78, 0.25]], 2.2, -0.2, 0.04, -0.6, R90, WHITE);
+        for (let i = 0; i < 5; i++) { const g1 = new THREE.TorusGeometry(0.79, 0.02, 3, 12, PI); add(g1, M(-1.2 + i * 0.5, 0.04, -0.6, 0, R90, 0), CYAN, 0); }
+        sdoor(-0.2, 0.2, 0.6, 0.45, 0, col, 0.04);
+        for (const [x, z] of [[0.4, 0.7], [-0.6, 0.75]]) { cyl(0.1, 0.12, 0.1, x, 0.04, z, STEELD, 8); add(new THREE.BoxGeometry(0.06, 0.42, 0.06), M(x, 0.32, z + 0.05, 0.4, 0, 0), '#e8eef4', 0); add(new THREE.BoxGeometry(0.05, 0.36, 0.05), M(x, 0.55, z + 0.28, 1.6, 0, 0), '#e8eef4', 0); ball(0.04, x, 0.55, z + 0.46, col, 6); }
+        box(1.5, 0.08, 0.2, -0.1, 0.04, 1.05, STEELD); for (let i = 0; i < 3; i++) box(0.16, 0.12, 0.14, -0.6 + i * 0.4, 0.12, 1.05, i === 1 ? col : '#dfe6ee', 0.03);
+        const px = 1.1, pz = -1.1; lathe([[0.14, 0], [0.08, 0.3], [0.05, 0.9], [0.0, 1.0]], px, 0.04, pz, '#c8d3de', 6); ball(0.1, px, 1.1, pz, CYAN, 8); torus(0.16, 0.015, px, 0.9, pz, col, 12);
+        flag(1.25, 0.04, 0.2, 0.7); break;
       }
       case 'tower': {
         box(0.75, 0.04, 0.75, 0, 0, 0, '#8a7356', 0.1);
-        const h = 1.4;
-        if (e === 0) { for (const [x, z] of [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]]) cyl(0.04, 0.05, h, x, 0, z, '#6b4a2b', 6); box(0.7, 0.06, 0.7, 0, h, 0, '#8a6a42'); for (let i = 0; i < 6; i++) box(0.04, 0.22, 0.04, -0.3 + i * 0.12, h, 0.32, '#6b4a2b', 0); cone(0.5, 0.35, 0, h + 0.22, 0, '#c9a860', 8); flag(0, h + 0.5, 0, 0.35); break; }
-        box(0.62, h, 0.62, 0, 0, 0, wall);
-        win(0, h * 0.7, 0.32); win(0.32, h * 0.45, 0, Math.PI / 2); win(0, h * 0.3, 0.32);
-        if (e <= 2) for (const [x, z] of [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]]) box(0.16, 0.16, 0.16, x, h, z, wall);
-        else if (e === 3) hip(0.85, 0.85, 0.45, 0, h, 0, roofA);
-        else if (e === 4) box(0.4, 0.14, 0.4, 0, h, 0, '#9a9a9a');
-        else { cyl(0.03, 0.03, 0.4, 0, h, 0, '#c8d3de', 6); P.push({ g: new THREE.SphereGeometry(0.1, 10, 8), m: M(0, h + 0.45, 0), c: '#57e8ff' }); }
-        box(0.66, 0.06, 0.66, 0, h - 0.25, 0, col, 0);
-        if (lv) { const tt = h + (e === 3 ? 0.1 : 0.16); if (lv === 1) box(0.45, 0.06, 0.08, 0.05, tt, 0, '#5a3d22'); else if (lv === 2) { cyl(0.1, 0.12, 0.08, 0, tt, 0, '#4a3a2a'); P.push({ g: new THREE.CylinderGeometry(0.055, 0.07, 0.5, 10), m: M(0.2, tt + 0.1, 0, 0, 0, -1.35), c: '#2a2a2a' }); } else { box(0.4, 0.2, 0.25, 0.05, tt, 0, e >= 5 ? '#dfe6ee' : '#4d5640'); for (let i = 0; i < 3; i++) P.push({ g: new THREE.CylinderGeometry(0.035, 0.035, 0.06, 8), m: M(0.26, tt + 0.06 + i * 0.06, 0, 0, 0, Math.PI / 2), c: e >= 5 ? '#57e8ff' : '#d33' }); } }
-        flag(0, h + (e === 3 ? 0.45 : 0.15), 0, 0.45);
+        const h = e === 0 ? 1.3 : 1.4; let top = h;
+        if (e === 0) {
+          for (const [x, z] of [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]]) post(x, z, h, '#6b4a2b', 0.045);
+          for (const yy of [0.35, 0.8]) for (const [a, b, r] of [[0, 0.25, 0], [0.25, 0, R90]]) add(new THREE.BoxGeometry(0.62, 0.03, 0.03), M(a, yy, b, 0, r, yy < 0.5 ? 0.6 : -0.6), WOODD, 0);
+          box(0.72, 0.06, 0.72, 0, h, 0, '#8a6a42'); for (let i = 0; i < 6; i++) { box(0.035, 0.2, 0.035, -0.32 + i * 0.13, h, 0.34, '#6b4a2b', 0); box(0.035, 0.2, 0.035, 0.34, h, -0.32 + i * 0.13, '#6b4a2b', 0); } box(0.72, 0.03, 0.03, 0, h + 0.18, 0.34, WOODD, 0); box(0.03, 0.03, 0.72, 0.34, h + 0.18, 0, WOODD, 0);
+          for (let i = 0; i < 8; i++) box(0.12, 0.02, 0.03, 0.0, 0.1 + i * 0.16, 0.36, WOODD, 0); for (const sd of [-0.06, 0.06]) box(0.02, h, 0.02, sd, 0, 0.36, WOODD, 0);
+          if (!lv) { for (const [x, z] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) post(x, z, 0.32, WOODD, 0.015), P[P.length - 1].m = M(x, h + 0.22, z); lathe([[0.55, 0], [0.2, 0.25], [0, 0.38]], 0, h + 0.36, 0, THATCH, 8, 0.12); }
+          top = h + 0.06;
+        } else if (e === 1) {
+          frus(0.7, 0.7, h, 0.8, 0, 0, 0, W0, 0.05); box(0.62, 0.08, 0.62, 0, h, 0, shade(W0, 0.1), 0); cren(0.62, 0.62, 0, h + 0.08, 0, W0, 0.1, 0.1);
+          for (const yy of [0.35, 0.75]) { box(0.05, 0.14, 0.02, 0, yy, 0.31 - yy * 0.035, dark, 0); box(0.02, 0.14, 0.05, 0.31 - yy * 0.035, yy, 0, dark, 0); }
+          box(0.4, 0.04, 0.16, 0, h - 0.35, 0.33, WOODD, 0); for (const x of [-0.18, 0.18]) add(new THREE.BoxGeometry(0.03, 0.16, 0.03), M(x, h - 0.4, 0.32, -0.6, 0, 0), WOODD, 0); sdoor(0, 0.27, 0.1, 0.16, 0, null, h - 0.33);
+          sdoor(0, 0.355, 0.14, 0.24, 0); banner(0.305, h - 0.08, 0, R90, 0.12, 0.3); top = h + 0.08;
+        } else if (e === 2) {
+          shaft(0.3, 0.34, h, 0, 0, 0, STONE, 12); add(new THREE.CylinderGeometry(0.36, 0.31, 0.12, 12), M(0, h + 0.02, 0), STONEL, 0.05); for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2 + 0.3; box(0.05, 0.1, 0.05, Math.cos(a) * 0.32, h - 0.12, Math.sin(a) * 0.32, STONEL, 0); }
+          box(0.7, 0.01, 0.7, 0, h + 0.08, 0, STONE, 0); P[P.length - 1].g = new THREE.CylinderGeometry(0.35, 0.35, 0.02, 12); crenR(0.33, 0, h + 0.08, 0, STONE, 10, 0.09);
+          for (const yy of [0.35, 0.8]) { box(0.035, 0.16, 0.03, 0.22, yy, 0.24, dark, 0); P[P.length - 1].m = M(0.23, yy + 0.08, 0.235, 0, PI / 4, 0); }
+          adoor(0, 0.33, 0.14, 0.24, 0, STONEL); const sx = 0.22, sz = -0.2; shaft(0.11, 0.12, h * 0.75, sx, 0, sz, STONE, 8); spire(0.14, 0.3, sx, h * 0.75, sz, R0, 8);
+          box(0.68, 0.06, 0.06, 0, h - 0.28, 0, col, 0); P[P.length - 1].g = new THREE.CylinderGeometry(0.345, 0.345, 0.05, 12, 1, true); top = h + 0.1;
+        } else if (e === 3) {
+          frus(0.76, 0.76, 0.35, 0.82, 0, 0, 0, STONEL, 0.05); box(0.56, h - 0.3, 0.56, 0, 0.3, 0, W0, 0.03); box(0.62, 0.05, 0.62, 0, h, 0, '#f8f4ea', 0);
+          for (const [x, z] of [[-0.27, 0.27], [0.27, 0.27], [0.27, -0.27]]) box(0.05, h - 0.3, 0.05, x, 0.3, z, '#d8ccb0', 0);
+          wrow(0, 0.285, 0, 1, 0, 0.8, 0.1, 0.2, 1); wrow(0.285, 0, R90, 1, 0, 0.8, 0.1, 0.2, 1); wrow(0.285, 0, R90, 1, 0, 0.45, 0.08, 0.12, 0); sdoor(0, 0.385, 0.13, 0.22, 0, '#d8ccb0');
+          for (let i = 0; i < 4; i++) for (const [a, b] of [[i * 0.15 - 0.22, 0.29], [0.29, i * 0.15 - 0.22]]) post(a, b, 0.1, '#f8f4ea', 0.012), P[P.length - 1].m = M(a, h + 0.1, b); box(0.6, 0.025, 0.025, 0, h + 0.15, 0.29, '#f8f4ea', 0); box(0.025, 0.025, 0.6, 0.29, h + 0.15, 0, '#f8f4ea', 0);
+          if (!lv) cupola(0, h + 0.05, 0, 0.18, R0); box(0.6, 0.05, 0.03, 0, h - 0.15, 0.285, col, 0); box(0.03, 0.05, 0.6, 0.285, h - 0.15, 0, col, 0); top = h + 0.05;
+        } else if (e === 4) {
+          lathe([[0.3, 0], [0.24, 0.4], [0.2, h - 0.2], [0.32, h - 0.05], [0.34, h]], 0, 0, 0, CONC, 8, 0.05); add(new THREE.CylinderGeometry(0.35, 0.35, 0.06, 8), M(0, h + 0.03, 0), '#8a8e94', 0);
+          for (let i = 0; i < 8; i++) { const a = i / 8 * PI * 2; post(Math.cos(a) * 0.33, Math.sin(a) * 0.33, 0.12, STEELD, 0.01); P[P.length - 1].m = M(Math.cos(a) * 0.33, h + 0.12, Math.sin(a) * 0.33); }
+          torus(0.33, 0.012, 0, h + 0.18, 0, STEELD, 12); shaft(0.205, 0.205, 0.06, 0, h * 0.55, 0, col, 8);
+          for (let i = 0; i < 6; i++) box(0.1, 0.015, 0.02, 0.0, 0.15 + i * 0.2, 0.27 - i * 0.012, '#555', 0); sdoor(0, 0.29, 0.13, 0.22, 0, '#8a8e94');
+          if (!lv) { cyl(0.07, 0.09, 0.12, 0.15, h + 0.06, 0.1, '#444', 8); add(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 8), M(0.19, h + 0.15, 0.16, 1.0, 0.5, 0), '#fff2b0', 0); } pole(-0.2, h + 0.06, -0.2, 0.45, '#cfd3d6'); top = h + 0.06;
+        } else {
+          lathe([[0.3, 0], [0.18, 0.3], [0.12, h - 0.2], [0.26, h - 0.05], [0.28, h]], 0, 0, 0, WHITE, 8, 0.03); add(new THREE.CylinderGeometry(0.29, 0.29, 0.05, 10), M(0, h + 0.025, 0), '#c8d3de', 0);
+          for (const yy of [0.45, 0.85]) shaft(0.165 - yy * 0.05, 0.17 - yy * 0.05, 0.05, 0, yy, 0, CYAN, 8); torus(0.3, 0.02, 0, h - 0.15, 0, col, 14); for (const a of [0, 2.1, 4.2]) add(new THREE.BoxGeometry(0.04, 0.5, 0.12), M(Math.cos(a) * 0.2, 0.25, Math.sin(a) * 0.2, 0, -a, 0, 1, 1, 1), '#c8d3de', 0);
+          if (!lv) { pole(0, h + 0.05, 0, 0.3, '#c8d3de'); ball(0.1, 0, h + 0.42, 0, CYAN, 10); torus(0.16, 0.015, 0, h + 0.42, 0, col, 12); } top = h + 0.05;
+        }
+        if (lv) { const tt = top; if (lv === 1) box(0.45, 0.06, 0.08, 0.05, tt, 0, '#5a3d22'); else if (lv === 2) { cyl(0.1, 0.12, 0.08, 0, tt, 0, '#4a3a2a'); P.push({ g: new THREE.CylinderGeometry(0.055, 0.07, 0.5, 10), m: M(0.2, tt + 0.1, 0, 0, 0, -1.35), c: '#2a2a2a' }); } else { box(0.4, 0.2, 0.25, 0.05, tt, 0, e >= 5 ? '#dfe6ee' : '#4d5640'); for (let i = 0; i < 3; i++) P.push({ g: new THREE.CylinderGeometry(0.035, 0.035, 0.06, 8), m: M(0.26, tt + 0.06 + i * 0.06, 0, 0, 0, Math.PI / 2), c: e >= 5 ? '#57e8ff' : '#d33' }); } }
+        flag(-0.22, top, -0.22, 0.45);
         break;
       }
       case 'market': {
-        pad(0.95, e >= 4 ? '#8c9096' : '#aa9670');
-        box(0.75, 0.45, 0.75, -0.4, 0, -0.4, wall); door(-0.4, -0.02, 0.18, 0.27);
-        if (e === 5) dome(0.35, -0.4, 0.45, -0.4, '#8fe6f2'); else gable(0.85, 0.85, 0.3, -0.4, 0.45, -0.4, roofA);
-        const stalls = [[0.45, -0.45, '#c0392b'], [0.5, 0.2, '#2c6e9b'], [-0.15, 0.55, '#e0a030']];
-        for (const [x, z, sc] of stalls) {
-          box(0.4, 0.18, 0.3, x, 0, z, '#8a6438');
-          for (const [dx, dz] of [[-0.2, -0.15], [0.2, -0.15], [-0.2, 0.15], [0.2, 0.15]]) cyl(0.015, 0.015, 0.42, x + dx, 0, z + dz, '#5a3d1a', 4);
-          P.push({ g: new THREE.BoxGeometry(0.48, 0.03, 0.4), m: M(x, 0.44, z, 0.25, 0, 0), c: sc, sh: 0 });
-          for (let i = 0; i < 4; i++) P.push({ g: new THREE.SphereGeometry(0.035, 6, 5), m: M(x - 0.12 + i * 0.08, 0.2, z), c: ['#e0584a', '#f2c84a', '#7ab43a', '#d07a2a'][i] });
+        const stallC = ['#c0392b', '#2c6e9b', '#e0a030', '#3a9a5a'];
+        const stall = (x, z, sc, ry) => { box(0.4, 0.18, 0.3, x, 0, z, '#8a6438'); for (const [dx, dz] of [[-0.2, -0.15], [0.2, -0.15], [-0.2, 0.15], [0.2, 0.15]]) post(x + dx, z + dz, 0.42, '#5a3d1a', 0.012); for (let k = 0; k < 4; k++) P.push({ g: new THREE.BoxGeometry(0.12, 0.025, 0.42), m: M(x - 0.18 + k * 0.12, 0.44, z, 0.28, 0, 0), c: k % 2 ? '#f2ead8' : sc, sh: 0 }); for (let i = 0; i < 4; i++) ball(0.035, x - 0.12 + i * 0.08, 0.2, z, ['#e0584a', '#f2c84a', '#7ab43a', '#d07a2a'][i], 6); };
+        if (e <= 1) {
+          pad(0.95, '#c4b08a');
+          box(1.5, 0.08, 0.5, -0.1, 0, -0.65, '#e4d6b4'); box(1.3, 0.48, 0.25, -0.1, 0.08, -0.78, W0); colsX(6, -0.75, 0.55, -0.45, 0.08, 0.45, 0.035, '#f4ead0'); box(1.5, 0.06, 0.55, -0.1, 0.53, -0.65, '#f4ead0', 0); roof(1.56, 0.6, 0.18, -0.1, 0.59, -0.65, R0); box(1.5, 0.025, 0.05, -0.1, 0.52, -0.38, col, 0);
+          stall(0.45, 0.15, stallC[0]); stall(-0.35, 0.35, stallC[1]); stall(0.55, 0.65, stallC[2]);
+          for (let i = 0; i < 4; i++) amph(-0.75 + i * 0.12, 0.75, 1, i % 2 ? '#c8884a' : '#b8643a'); flag(-0.85, 0.08, -0.4, 0.8); break;
         }
-        barrel(0.75, 0.6); flag(-0.85, 0.1, 0.0, 0.8);
+        if (e === 2) {
+          pad(0.95, '#9a8c70');
+          const hx = -0.25, hz = -0.35;
+          for (const [x, z] of [[-0.6, 0], [0.1, 0], [-0.6, -0.7], [0.1, -0.7], [-0.25, 0], [-0.25, -0.7]]) box(0.1, 0.32, 0.1, hx + x + 0.25, 0, hz + z + 0.35, STONE, 0.1);
+          box(0.85, 0.06, 0.85, hx, 0.32, hz, STONEL, 0); box(0.9, 0.38, 0.9, hx, 0.38, hz, PLASTER, 0.04); timber(hx, hz + 0.455, 0, 0.9, 0.38, 0.38, 3); timber(hx + 0.455, hz, R90, 0.9, 0.38, 0.38, 3);
+          wrow(hx, hz + 0.46, 0, 2, 0.4, 0.5, 0.1, 0.14, 0); roof(1.04, 1.04, 0.42, hx, 0.76, hz, R0, 0); box(0.14, 0.18, 0.14, hx, 1.1, hz, WOOD, 0); spire(0.12, 0.2, hx, 1.28, hz, R0, 4); P[P.length - 1].m = M(hx, 1.38, hz, 0, PI / 4, 0); ball(0.03, hx, 1.5, hz, GOLD, 5);
+          stall(-0.3, -0.35, stallC[3]);
+          stall(0.6, -0.55, stallC[0]); stall(0.55, 0.35, stallC[1]); stall(-0.4, 0.6, stallC[2]);
+          barrel(0.15, 0.7); barrel(0.3, 0.78); sack(0.85, 0.75); flag(-0.85, 0.06, 0.2, 0.8); break;
+        }
+        if (e === 3) {
+          pad(0.95, '#b0a68e');
+          box(1.6, 0.55, 0.6, -0.1, 0, -0.6, W0, 0.03); for (let i = 0; i < 5; i++) adoor(-0.7 + i * 0.3, -0.295, 0.2, 0.36, 0, '#d8ccb0');
+          box(1.66, 0.05, 0.66, -0.1, 0.55, -0.6, '#f8f4ea', 0); frus(1.66, 0.66, 0.24, 0.7, -0.1, 0.6, -0.6, R0);
+          box(0.26, 0.25, 0.26, -0.1, 0.75, -0.6, W0); clock(-0.1, 0.88, -0.465, 0, 0.08); cupola(-0.1, 1.0, -0.6, 0.12, COPPER);
+          stall(0.4, 0.1, stallC[0]); stall(-0.45, 0.2, stallC[1]); stall(0.5, 0.7, stallC[2]); stall(-0.35, 0.75, stallC[3]);
+          lamp(0.85, -0.1, 0.42); flag(0.8, 0.6, -0.8, 0.5); banner(0.55, 0.5, -0.295, 0, 0.12, 0.2); break;
+        }
+        if (e === 4) {
+          pad(0.95, '#8c9096');
+          box(1.6, 0.75, 0.75, -0.1, 0, -0.55, BRICK, 0.06); box(1.64, 0.1, 0.79, -0.1, 0.75, -0.55, '#e8e2d8', 0);
+          box(1.5, 0.34, 0.03, -0.1, 0.02, -0.165, '#8fc0d8', 0); for (let i = 0; i < 6; i++) box(0.03, 0.34, 0.04, -0.85 + i * 0.3, 0.02, -0.16, '#3a3a3a', 0);
+          for (let k = 0; k < 8; k++) P.push({ g: new THREE.BoxGeometry(0.2, 0.02, 0.28), m: M(-0.8 + k * 0.2, 0.42, -0.06, 0.45, 0, 0), c: k % 2 ? '#f2f2ee' : col, sh: 0 });
+          box(0.9, 0.16, 0.03, -0.1, 0.52, -0.16, '#f2f2ee', 0); box(0.84, 0.1, 0.035, -0.1, 0.55, -0.155, col, 0);
+          wrow(-0.1, -0.165, 0, 4, 1.2, 0.6, 0.12, 0.1, 3); wrow(0.705, -0.55, R90, 2, 0.4, 0.3, 0.14, 0.25, 3);
+          box(0.4, 0.4, 0.4, 0.55, 0, 0.5, '#e8e2d8'); box(0.46, 0.04, 0.46, 0.55, 0.4, 0.5, col, 0); box(0.3, 0.16, 0.03, 0.55, 0.15, 0.71, '#8fc0d8', 0);
+          for (let i = 0; i < 3; i++) { box(0.18, 0.26, 0.12, -0.6 + i * 0.24, 0, 0.6, ['#c0392b', '#f2c84a', '#2c6e9b'][i]); }
+          lamp(0.0, 0.85, 0.5); break;
+        }
+        pad(0.95, '#c8d2dc');
+        lathe([[0.55, 0], [0.55, 0.3], [0.45, 0.42], [0, 0.46]], -0.3, 0.04, -0.3, WHITE, 12); shaft(0.555, 0.555, 0.12, -0.3, 0.12, -0.3, CYAN, 12);
+        for (let i = 0; i < 3; i++) { const a = i * 2.1; box(0.18, 0.18, 0.18, -0.3 + Math.cos(a) * 0.55, 0.75 + i * 0.07, -0.3 + Math.sin(a) * 0.55, i === 0 ? col : '#dfe6ee', 0.03); }
+        torus(0.55, 0.02, -0.3, 0.78, -0.3, CYAN, 18); torus(0.45, 0.02, -0.3, 0.85, -0.3, col, 16);
+        for (const [x, z, c] of [[0.55, 0.2, stallC[0]], [0.1, 0.65, stallC[1]], [0.65, 0.7, col]]) { box(0.3, 0.16, 0.22, x, 0.04, z, '#dfe6ee'); box(0.3, 0.02, 0.22, x, 0.2, z, CYAN, 0); box(0.04, 0.3, 0.04, x - 0.13, 0.2, z - 0.09, '#c8d3de', 0); box(0.34, 0.03, 0.26, x, 0.5, z, c, 0); }
         break;
       }
-      case 'univ': case 'hosp': {
-        const hosp = t === 'hosp', wl2 = hosp ? '#f2f0ea' : wall, hh = 0.62;
-        pad(0.95, '#aa9a7a');
-        box(1.55, hh, 1.2, 0, 0, 0, wl2);
-        for (let i = 0; i < 3; i++) { win(-0.45 + i * 0.45, hh * 0.6, 0.61); win(0.78, hh * 0.6, -0.35 + i * 0.35, Math.PI / 2); }
-        door(0, 0.62, 0.22, 0.32);
-        if (hosp) { box(1.6, 0.08, 1.25, 0, hh, 0, '#e8e4dc'); box(0.06, 0.3, 0.1, 0, hh * 0.55, 0.62, '#dd3333', 0); box(0.3, 0.06, 0.1, 0, hh * 0.65, 0.62, '#dd3333', 0); }
-        else if (e === 5) dome(0.55, 0, hh, 0, '#8fe6f2');
-        else { gable(1.65, 1.3, 0.35, 0, hh, 0, roofA); dome(0.22, 0.35, hh + 0.2, -0.1, '#d8c070'); }
-        flag(0.8, 0.1, 0.7, 0.7);
-        break;
+      case 'univ': {
+        if (e <= 1) {
+          pad(0.95, '#c4b08a');
+          box(1.5, 0.5, 0.42, -0.15, 0, -0.7, W0); box(0.42, 0.5, 1.2, -0.75, 0, -0.1, W0); box(0.42, 0.5, 0.6, 0.39, 0, -0.4, W0);
+          for (const [w, d, x, z] of [[1.56, 0.48, -0.15, -0.7], [0.48, 1.26, -0.75, -0.1], [0.48, 0.66, 0.39, -0.4]]) box(w, 0.05, d, x, 0.5, z, shade(W0, 0.1), 0);
+          box(1.0, 0.015, 0.9, -0.05, 0.04, 0.0, '#e4d6b4', 0); colsX(4, -0.45, 0.15, -0.42, 0.04, 0.42, 0.03, '#f4ead0'); colsZ(3, -0.25, 0.35, -0.48, 0.04, 0.42, 0.03, '#f4ead0');
+          box(0.7, 0.04, 0.12, -0.15, 0.46, -0.44, '#f4ead0', 0); box(0.12, 0.04, 0.7, -0.5, 0.46, 0.05, '#f4ead0', 0);
+          wrow(0.605, -0.4, R90, 2, 0.3, 0.22, 0.08, 0.14, 0); wrow(-0.15, -0.485, 0, 2, 0.4, 0.22, 0.08, 0.14, 0); wrow(-0.75, 0.505, 0, 1, 0, 0.0, 0.18, 0.3, 0, dark);
+          const tx = 0.45, tz = 0.4; frus(0.5, 0.5, 0.55, 0.85, tx, 0, tz, shade(W0, -0.05)); frus(0.4, 0.4, 0.45, 0.8, tx, 0.55, tz, W0); box(0.38, 0.05, 0.38, tx, 1.0, tz, '#f4ead0', 0);
+          for (let i = 0; i < 6; i++) box(0.12, 0.03, 0.05, tx, i * 0.09, tz + 0.27 - i * 0.022, '#e4d6b4', 0); sdoor(tx, tz + 0.235, 0.1, 0.2, 0, null, 0.55); banner(tx + 0.21, 0.9, tz, R90, 0.11, 0.25);
+          ball(0.06, tx, 1.18, tz, GOLD, 8); for (let i = 0; i < 3; i++) add(new THREE.TorusGeometry(0.13, 0.008, 3, 12), M(tx, 1.18, tz, i * 1.0, i * 0.7, 0), '#b8903a', 0); post(tx, tz, 0.12, '#b8903a', 0.015); P[P.length - 1].m = M(tx, 1.11, tz);
+          for (let i = 0; i < 3; i++) add(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 6), M(-0.2 + i * 0.04, 0.06 + i * 0.07, 0.75, 0, 0.3, R90), '#efe2c0', 0); tree(0.0, 0.1, 0.9);
+          flag(-0.85, 0.55, -0.85, 0.6); break;
+        }
+        if (e === 2) {
+          pad(0.95, '#857759');
+          box(1.6, 0.55, 0.45, 0, 0, -0.65, STONE, 0.1); box(0.45, 0.55, 1.1, -0.6, 0, -0.1, STONE, 0.1);
+          roof(1.7, 0.6, 0.35, 0, 0.55, -0.65, R0); roof(1.2, 0.6, 0.35, -0.6, 0.55, -0.05, R0, 1, R90);
+          box(1.1, 0.25, 0.25, 0.25, 0, -0.3, STONEL, 0); for (let i = 0; i < 4; i++) arch(-0.1 + i * 0.25, 0, -0.17, 0.16, 0.22, 0.02, 0, dark); roof(1.15, 0.3, 0.12, 0.25, 0.25, -0.3, R0);
+          wrow(0, -0.42, 0, 4, 1.2, 0.3, 0.09, 0.18, 1); P.splice(P.length - 8 * 1, 8); wrow(-0.37, -0.1, R90, 3, 0.7, 0.28, 0.09, 0.18, 1);
+          const tx = 0.55, tz = 0.45; box(0.4, 1.25, 0.4, tx, 0, tz, STONE, 0.1); for (const [fx, fz, r] of [[tx, tz + 0.205, 0], [tx + 0.205, tz, R90]]) { arch(fx, 0.85, fz, 0.15, 0.3, 0.02, r, dark); clock(fx + (r ? 0.005 : 0), 0.6, fz + (r ? 0 : 0.005), r, 0.09); }
+          adoor(tx, tz + 0.2, 0.16, 0.26, 0, STONEL); cren(0.44, 0.44, tx, 1.25, tz, STONE, 0.08); spire(0.26, 0.55, tx, 1.25, tz, R0, 4); P[P.length - 1].m = M(tx, 1.25 + 0.275, tz, 0, PI / 4, 0);
+          for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) box(0.18, 0.07, 0.18, 0.05 + i * 0.3, 0.04, 0.05 + j * 0.3, '#5a8a3a', 0.2); tree(0.2, 0.2, 0.9);
+          flag(tx, 1.8, tz, 0.4); banner(-0.37, 0.5, 0.3, R90, 0.12, 0.2); break;
+        }
+        if (e === 3) {
+          pad(0.95, '#b0a68e');
+          box(1.7, 0.6, 0.9, 0, 0, -0.45, W0, 0.03); box(1.76, 0.05, 0.96, 0, 0.6, -0.45, '#f8f4ea', 0); box(1.74, 0.1, 0.94, 0, 0, -0.45, shade(W0, -0.12));
+          wrow(0, 0.005, 0, 6, 1.4, 0.3, 0.1, 0.2, 1); P.splice(P.length - 12 + 4, 4); wrow(0.855, -0.45, R90, 3, 0.6, 0.3, 0.1, 0.2, 1);
+          colsX(4, -0.24, 0.24, 0.12, 0, 0.55, 0.035, '#f8f4ea'); box(0.62, 0.06, 0.25, 0, 0.55, 0.06, '#f8f4ea', 0); roof(0.25, 0.66, 0.2, 0, 0.61, 0.06, '#f8f4ea', 1, R90); sdoor(0, 0.0, 0.16, 0.3, 0, null, 0.0);
+          hipR(1.7, 0.9, 0.28, 0, 0.65, -0.45, R0);
+          box(0.4, 0.4, 0.4, 0, 0.65, -0.45, W0, 0.03); box(0.44, 0.04, 0.44, 0, 1.05, -0.45, '#f8f4ea', 0); clock(0, 0.85, -0.245, 0, 0.12); clock(0.205, 0.85, -0.45, R90, 0.12); for (const [a1, b1] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) ball(0.03, a1, 1.1, -0.45 + b1, '#f8f4ea', 5); cupola(0, 1.09, -0.45, 0.13, R0);
+          const ox = 0.62, oz = 0.55; shaft(0.2, 0.2, 0.3, ox, 0, oz, STONEL, 10); dome(0.21, ox, 0.3, oz, '#d8dce0'); box(0.08, 0.2, 0.43, ox, 0.33, oz, '#2a3038', 0); P[P.length - 1].m = M(ox + 0.03, 0.4, oz + 0.03, 0.5, PI / 4, 0); add(new THREE.CylinderGeometry(0.03, 0.04, 0.3, 6), M(ox + 0.08, 0.5, oz + 0.08, 0.8, PI / 4, 0), '#7a6a3a', 0);
+          hedge(0.5, 0.1, -0.5, 0.55); lamp(-0.15, 0.7, 0.35); flag(-0.8, 0.65, -0.8, 0.5); banner(-0.5, 0.5, 0.005, 0, 0.12, 0.2); break;
+        }
+        if (e === 4) {
+          pad(0.95, '#8c9096');
+          box(1.6, 0.85, 0.8, -0.1, 0, -0.5, BRICK, 0.06); for (const yy of [0.3, 0.6]) box(1.64, 0.03, 0.84, -0.1, yy, -0.5, '#e8e2d8', 0);
+          roof(1.7, 0.92, 0.38, -0.1, 0.85, -0.5, '#5f646a'); for (let i = 0; i < 3; i++) { ext([[-0.1, 0], [0.1, 0], [0, 0.18]], 0.2, -0.6 + i * 0.5, 0.85, -0.12, 0, BRICK); }
+          for (const yy of [0.06, 0.36, 0.64]) wrow(-0.1, -0.095, 0, 6, 1.35, yy, 0.1, 0.2, yy > 0.5 ? 1 : 3);
+          wrow(0.705, -0.5, R90, 3, 0.55, 0.36, 0.1, 0.2, 3);
+          const tx = 0.6, tz = 0.35; box(0.42, 1.55, 0.42, tx, 0, tz, BRICK, 0.06); for (const [fx, fz, r] of [[tx, tz + 0.215, 0], [tx + 0.215, tz, R90]]) { clock(fx, 1.35, fz, r, 0.13); wrow(fx, fz, r, 1, 0, 0.55, 0.1, 0.4, 1); }
+          for (const [a, b] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) spire(0.04, 0.2, tx + a, 1.55, tz + b, '#e8e2d8', 4);
+          spire(0.24, 0.6, tx, 1.55, tz, '#5f646a', 4); P[P.length - 1].m = M(tx, 1.85, tz, 0, PI / 4, 0); sdoor(tx, tz + 0.21, 0.16, 0.3, 0, '#e8e2d8');
+          tree(-0.7, 0.55, 1.2); tree(-0.25, 0.7, 1.0); lamp(0.05, 0.4, 0.35); flag(-0.85, 0.85, -0.85, 0.5); banner(-0.6, 0.6, -0.095, 0, 0.12, 0.22); break;
+        }
+        pad(0.95, '#c8d2dc');
+        ext([[-0.8, 0], [0.8, 0], [0.8, 0.3], [0.5, 0.55], [-0.5, 0.55], [-0.8, 0.3]], 0.9, -0.1, 0.04, -0.45, 0, WHITE); box(1.2, 0.05, 0.92, -0.1, 0.46, -0.45, CYAN, 0);
+        wrow(-0.1, 0.005, 0, 5, 1.2, 0.14, 0.14, 0.12, 0);
+        shaft(0.32, 0.32, 0.25, -0.3, 0.6, -0.5, '#dfe6ee', 12); dome(0.33, -0.3, 0.85, -0.5, '#e8eef4'); box(0.09, 0.3, 0.5, -0.3, 0.88, -0.5, '#22323c', 0); P[P.length - 1].m = M(-0.24, 1.0, -0.4, 0.6, PI / 4, 0);
+        const dx = 0.6, dz = 0.45; for (const s2 of [-1, 1]) add(new THREE.BoxGeometry(0.04, 0.45, 0.04), M(dx + s2 * 0.08, 0.25, dz, 0, 0, s2 * 0.25), '#c8d3de', 0); add(new THREE.LatheGeometry([[0, 0], [0.18, 0.04], [0.32, 0.14]].map(p => new THREE.Vector2(p[0], p[1])), 12), M(dx, 0.48, dz, 0.7, PI / 4, 0), '#e8eef4', 0); P[P.length - 1].m = M(dx, 0.48, dz, -0.7, 0, -0.7);
+        torus(0.2, 0.02, -0.6, 0.06, 0.55, col, 12); ball(0.08, -0.6, 0.3, 0.55, CYAN, 8); flag(0.85, 0.04, -0.85, 0.7); break;
+      }
+      case 'hosp': {
+        if (e <= 2) {
+          pad(0.95, '#9a8c70');
+          box(1.5, 0.55, 0.7, -0.1, 0, -0.5, '#e8dfcc', 0.04); box(0.6, 0.55, 0.55, 0.55, 0, 0.05, '#e8dfcc', 0.04);
+          roof(1.62, 0.84, 0.45, -0.1, 0.55, -0.5, R0); roof(0.68, 0.7, 0.4, 0.55, 0.55, 0.12, R0, 1, R90);
+          box(0.95, 0.3, 0.28, -0.35, 0, -0.01, STONEL, 0.05); for (let i = 0; i < 4; i++) arch(-0.7 + i * 0.23, 0, 0.135, 0.15, 0.26, 0.02, 0, dark); roof(1.0, 0.32, 0.12, -0.35, 0.3, -0.01, R0);
+          adoor(0.55, 0.33, 0.16, 0.26, 0, STONEL); wrow(-0.1, -0.145, 0, 4, 1.1, 0.36, 0.08, 0.14, 1); wrow(0.855, 0.05, R90, 2, 0.3, 0.25, 0.08, 0.14, 1);
+          ext([[-0.12, 0], [0.12, 0], [0.12, 0.2], [0, 0.32], [-0.12, 0.2]], 0.16, -0.1, 0.92, -0.5, 0, '#e8dfcc'); arch(-0.1, 0.96, -0.42, 0.1, 0.14, 0.02, 0, dark);
+          box(0.18, 0.18, 0.02, 0.55, 0.55, 0.47, '#f2ead8', 0); cross(0.55, 0.64, 0.485, 0, 0.7);
+          for (let i = 0; i < 3; i++) box(0.22, 0.06, 0.4, -0.7 + i * 0.3, 0.04, 0.6, '#6a9a4a', 0.2);
+          pole(0.85, 0, 0.75, 0.8); box(0.3, 0.2, 0.015, 1.0, 0.68, 0.75, '#f2f2ee', 0); cross(1.0, 0.68, 0.76, 0, 0.6, col); break;
+        }
+        if (e === 3) {
+          pad(0.95, '#b0a68e');
+          box(1.7, 0.7, 0.6, 0, 0, -0.6, '#f4f0e6', 0.03); for (const x of [-0.6, 0.6]) box(0.45, 0.7, 0.55, x, 0, 0.0, '#f4f0e6', 0.03);
+          box(1.76, 0.05, 0.66, 0, 0.7, -0.6, '#d8ccb0', 0); hipR(1.76, 0.66, 0.3, 0, 0.75, -0.6, R0); for (const x of [-0.6, 0.6]) { box(0.5, 0.05, 0.6, x, 0.7, 0.0, '#d8ccb0', 0); hipR(0.5, 0.6, 0.25, x, 0.75, 0.0, R0); wrow(x, 0.28, 0, 2, 0.22, 0.4, 0.09, 0.18, 2); wrow(x, 0.28, 0, 1, 0, 0.08, 0.12, 0.2, 2); }
+          wrow(0, -0.295, 0, 3, 0.5, 0.4, 0.09, 0.18, 2); adoor(0, -0.295, 0.2, 0.32, 0, '#d8ccb0'); roof(0.06, 0.32, 0.1, 0, 0.36, -0.28, '#d8ccb0', 1, R90);
+          wrow(0.855, -0.6, R90, 2, 0.3, 0.4, 0.09, 0.18, 2);
+          box(0.3, 0.3, 0.02, 0, 0.75, -0.28, '#f4f0e6', 0); cross(0, 0.88, -0.265, 0, 0.8); cupola(0, 1.0, -0.6, 0.12, COPPER);
+          lathe([[0.15, 0], [0.16, 0.08], [0.13, 0.09]], 0, 0.04, 0.45, STONEL, 10); hedge(0.4, 0.1, -0.1, 0.8); tree(0.6, 0.7); flag(-0.85, 0.75, -0.85, 0.5); break;
+        }
+        if (e === 4) {
+          pad(0.95, '#8c9096');
+          box(1.4, 1.0, 0.9, -0.2, 0, -0.45, '#f2f2ee', 0.03); for (const yy of [0.2, 0.45, 0.7]) { box(1.42, 0.14, 0.92, -0.2, yy, -0.45, '#6a9ac0', 0); box(1.44, 0.04, 0.94, -0.2, yy + 0.16, -0.45, '#f2f2ee', 0); }
+          box(1.42, 0.06, 0.92, -0.2, 1.0, -0.45, '#d8dcde', 0); cyl(0.3, 0.3, 0.02, -0.3, 1.06, -0.45, '#4a4f55', 14); box(0.04, 0.005, 0.2, -0.38, 1.08, -0.45, '#f2f2ee', 0); box(0.04, 0.005, 0.2, -0.22, 1.08, -0.45, '#f2f2ee', 0); box(0.16, 0.005, 0.04, -0.3, 1.08, -0.45, '#f2f2ee', 0); torus(0.3, 0.012, -0.3, 1.08, -0.45, '#e8c048', 16);
+          box(0.4, 0.3, 0.4, 0.15, 1.06, -0.7, '#d8dcde'); box(0.42, 0.42, 0.03, -0.2, 0.55, 0.005, '#f2f2ee', 0); cross(-0.2, 0.76, 0.025, 0, 1.2);
+          box(0.6, 0.04, 0.5, 0.45, 0.32, 0.3, '#f2f2ee', 0); for (const [x, z] of [[0.2, 0.52], [0.7, 0.52]]) post(x, z, 0.32, '#d8dcde', 0.02); sdoor(0.45, 0.005, 0.3, 0.3, 0, '#d8dcde');
+          box(0.36, 0.16, 0.18, 0.45, 0.04, 0.3, '#f2f2ee'); box(0.12, 0.12, 0.18, 0.6, 0.2, 0.3, '#f2f2ee'); box(0.37, 0.03, 0.19, 0.45, 0.12, 0.3, '#dd3333', 0); for (const [x, z] of [[0.33, 0.21], [0.57, 0.21], [0.33, 0.39], [0.57, 0.39]]) add(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 8), M(x, 0.08, z, R90, 0, 0), '#222', 0);
+          tree(-0.75, 0.6, 1.1); flag(-0.85, 0.04, 0.2, 0.8); break;
+        }
+        pad(0.95, '#c8d2dc');
+        lathe([[0.75, 0], [0.75, 0.15], [0.68, 0.35], [0.5, 0.55], [0.25, 0.68], [0, 0.7]], -0.1, 0.04, -0.3, WHITE, 14); shaft(0.752, 0.752, 0.08, -0.1, 0.12, -0.3, CYAN, 14);
+        box(0.26, 0.26, 0.04, -0.1, 0.45, 0.32, '#f2f2ee', 0); P[P.length - 1].m = M(-0.1, 0.52, 0.32, -0.6, 0, 0); cross(-0.1, 0.53, 0.34, 0, 0.9, '#ff3b4a'); P[P.length - 1].m = M(-0.1, 0.53, 0.345, -0.6, 0, 0); P[P.length - 2].m = M(-0.1, 0.53, 0.345, -0.6, 0, 0);
+        box(0.3, 0.26, 0.3, -0.1, 0.04, 0.5, '#dfe6ee'); sdoor(-0.1, 0.655, 0.16, 0.2, 0, null, 0.04);
+        for (const [x, z] of [[0.65, 0.35], [0.7, -0.6]]) { lathe([[0.16, 0], [0.16, 0.1], [0.1, 0.2], [0, 0.22]], x, 0.04, z, WHITE, 10); shaft(0.162, 0.162, 0.03, x, 0.1, z, '#ff3b4a', 10); }
+        torus(0.82, 0.025, -0.1, 0.06, -0.3, col, 22); pole(0.85, 0.04, 0.85, 0.6, '#c8d3de'); ball(0.05, 0.85, 0.7, 0.85, '#ff3b4a', 6); break;
       }
       case 'fort': {
-        const wl2 = e >= 4 ? '#8c9095' : '#8f877a', hh = 0.85;
-        pad(1.45, '#7a7060');
-        box(2.3, hh, 2.3, 0, 0, 0, wl2, 0.12);
-        for (const [x, z] of [[-1.15, -1.15], [1.15, -1.15], [-1.15, 1.15], [1.15, 1.15]]) { box(0.6, hh + 0.45, 0.6, x, 0, z, shade(wl2, 0.05), 0.1); if (e <= 3) for (const [a2, b2] of [[-0.2, -0.2], [0.2, 0.2], [0.2, -0.2], [-0.2, 0.2]]) box(0.14, 0.14, 0.14, x + a2, hh + 0.45, z + b2, wl2, 0.1); }
-        box(1.1, hh + 0.65, 1.1, 0, 0, 0, shade(wl2, 0.08), 0.1);
-        if (e === 3) hip(1.4, 1.4, 0.4, 0, hh + 0.65, 0, roofA); else if (e === 5) dome(0.5, 0, hh + 0.65, 0, '#8fe6f2');
-        for (let i = 0; i < 3; i++) win(-0.3 + i * 0.3, hh + 0.35, 0.56);
-        door(0, 1.16, 0.34, 0.5); flag(0, hh + 0.65 + (e === 3 ? 0.4 : e === 5 ? 0.5 : 0), 0, 0.6);
+        if (e <= 2) {
+          const wl2 = e === 2 ? '#9d978c' : e === 1 ? shade(W0, -0.05) : '#8a6238', hh = 0.6;
+          pad(1.45, '#7a7060');
+          if (e === 0) { const ps = []; for (let i = 0; i < 12; i++) { ps.push([-1.35 + i * 0.245, -1.35], [-1.35 + i * 0.245, 1.35]); } for (let i = 1; i < 11; i++) ps.push([-1.35, -1.35 + i * 0.245], [1.35, -1.35 + i * 0.245]); stakes(ps, 0.6); box(0.8, 0.7, 0.8, 0, 0, 0, WOOD); roof(0.95, 0.95, 0.4, 0, 0.7, 0, THATCH); flag(0, 1.1, 0, 0.5); break; }
+          for (const [w, d, x, z] of [[2.3, 0.2, 0, -1.15], [2.3, 0.2, 0, 1.15], [0.2, 2.3, -1.15, 0], [0.2, 2.3, 1.15, 0]]) { box(w, hh, d, x, 0, z, wl2, 0.12); cren(w, d, x, hh, z, wl2, 0.1); }
+          for (const [x, z] of [[-1.15, -1.15], [1.15, -1.15], [-1.15, 1.15], [1.15, 1.15]]) { if (e === 2) { shaft(0.27, 0.3, hh + 0.4, x, 0, z, wl2, 10); add(new THREE.CylinderGeometry(0.31, 0.31, 0.04, 10), M(x, hh + 0.42, z), STONEL, 0); spire(0.34, 0.5, x, hh + 0.44, z, R0, 10); box(0.035, 0.14, 0.03, x + 0.2, 0.5, z + 0.2, dark, 0); P[P.length - 1].m = M(x + 0.21, 0.55, z + 0.21, 0, PI / 4, 0); } else { box(0.5, hh + 0.35, 0.5, x, 0, z, wl2, 0.1); cren(0.5, 0.5, x, hh + 0.35, z, wl2, 0.1); } }
+          const kz = -0.25; box(1.0, 1.35, 0.95, 0, 0, kz, shade(wl2, 0.05), 0.1); cren(1.0, 0.95, 0, 1.35, kz, wl2, 0.11);
+          for (const [x, z] of [[-0.5, kz + 0.475], [0.5, kz + 0.475], [0.5, kz - 0.475], [-0.5, kz - 0.475]]) { shaft(0.12, 0.12, 0.3, x, 1.2, z, wl2, 8); spire(0.15, 0.3, x, 1.5, z, e === 2 ? R0 : shade(W0, -0.15), 8); }
+          if (e === 2) roof(0.8, 0.75, 0.5, 0, 1.35, kz, R0, 0.2); wrow(0, kz + 0.48, 0, 3, 0.5, 0.85, 0.08, 0.18, 1); wrow(0.505, kz, R90, 3, 0.5, 0.85, 0.08, 0.18, 1); banner(0, 0.7, kz + 0.48, 0, 0.18, 0.35); banner(0.5, 0.7, kz, R90, 0.18, 0.35);
+          box(0.7, 0.85, 0.42, 0, 0, 1.15, wl2, 0.12); cren(0.7, 0.42, 0, 0.85, 1.15, wl2, 0.1); adoor(0, 1.37, 0.3, 0.5, 0, STONEL); for (let i = 0; i < 4; i++) box(0.015, 0.35, 0.02, -0.1 + i * 0.065, 0.0, 1.385, '#3a3a3a', 0); for (const x of [-0.25, 0.25]) banner(x, 0.75, 1.37, 0, 0.1, 0.25);
+          flag(0, e === 2 ? 1.85 : 1.45, kz, 0.6); flag(1.15, e === 2 ? 1.5 : 1.05, -1.15, 0.4); break;
+        }
+        if (e === 3) {
+          pad(1.45, '#6f7a52');
+          const sp = []; for (let i = 0; i < 4; i++) { const a = i * R90; const p1 = [Math.cos(a) * 1.45, Math.sin(a) * 1.45], a2 = a + PI / 4; sp.push(p1, [Math.cos(a2 - 0.3) * 0.95, Math.sin(a2 - 0.3) * 0.95], [Math.cos(a2) * 1.45 * 0.9, Math.sin(a2) * 1.45 * 0.9], [Math.cos(a2 + 0.3) * 0.95, Math.sin(a2 + 0.3) * 0.95]); }
+          const sh2 = new THREE.Shape(sp.map(p => new THREE.Vector2(p[0], p[1]))); const hole = new THREE.Path(sp.map(p => new THREE.Vector2(p[0] * 0.78, p[1] * 0.78))); sh2.holes.push(hole);
+          const sg = new THREE.ExtrudeGeometry(sh2, { depth: 0.42, bevelEnabled: false }); sg.rotateX(-R90); add(sg, M(0, 0.04, 0, 0, PI / 4, 0), '#a49a86', 0.08);
+          const tg = new THREE.ExtrudeGeometry(sh2, { depth: 0.04, bevelEnabled: false }); tg.rotateX(-R90); add(tg, M(0, 0.46, 0, 0, PI / 4, 0, 1.0, 1, 1.0), '#6f8a4a', 0.1);
+          box(1.1, 0.55, 0.8, 0, 0.04, -0.1, W0, 0.03); hipR(1.16, 0.86, 0.4, 0, 0.59, -0.1, R0); wrow(0, 0.305, 0, 4, 0.8, 0.25, 0.08, 0.16, 0); wrow(0.555, -0.1, R90, 3, 0.5, 0.25, 0.08, 0.16, 0); chim(0.3, 0.7, -0.3, 0.3, '#9a5a44');
+          for (let i = 0; i < 4; i++) { const a = i * R90 + PI / 4; const x = Math.cos(a) * 1.2, z = Math.sin(a) * 1.2; add(new THREE.CylinderGeometry(0.035, 0.05, 0.36, 8), M(x * 1.05, 0.55, z * 1.05, R90, -a + R90, 0), '#2a2a2a', 0); P[P.length - 1].m = M(x * 1.0, 0.55, z * 1.0, 0, -a, R90); box(0.12, 0.08, 0.16, x * 0.92, 0.46, z * 0.92, WOODD, 0); }
+          const gz = 1.05; box(0.45, 0.5, 0.3, 0, 0.04, gz, '#b8ae98', 0.06); roof(0.5, 0.35, 0.15, 0, 0.54, gz, '#a49a86'); adoor(0, gz + 0.155, 0.22, 0.36, 0, STONEL, 0.04); banner(0.18, 0.5, gz + 0.155, 0, 0.08, 0.18);
+          pole(0, 0.04, -0.75, 1.5, '#cfd3d6'); box(0.4, 0.24, 0.015, 0.21, 1.3, -0.75, col, 0); for (const [x, z] of [[-0.5, 0.55], [0.6, 0.45]]) for (let i = 0; i < 3; i++) ball(0.045, x + i * 0.09, 0.08, z, '#2a2a2a', 6);
+          break;
+        }
+        if (e === 4) {
+          pad(1.45, '#7d806e');
+          const hx = [[-1.35, 0], [-0.7, -1.2], [0.7, -1.2], [1.35, 0], [0.7, 1.2], [-0.7, 1.2]];
+          const sh2 = new THREE.Shape(hx.map(p => new THREE.Vector2(p[0], p[1]))); sh2.holes.push(new THREE.Path(hx.map(p => new THREE.Vector2(p[0] * 0.82, p[1] * 0.82))));
+          const sg = new THREE.ExtrudeGeometry(sh2, { depth: 0.45, bevelEnabled: false }); sg.rotateX(-R90); add(sg, M(0, 0.04, 0), CONC, 0.06);
+          for (const [x, z] of hx) { cyl(0.22, 0.26, 0.55, x * 0.95, 0.04, z * 0.95, '#9a988e', 8); box(0.2, 0.04, 0.04, x * 0.95 + 0.2, 0.42, z * 0.95 + 0.05, '#2a2a2a', 0); add(new THREE.CylinderGeometry(0.02, 0.025, 0.3, 6), M(x * 0.95 + (x > 0 ? 0.18 : -0.18) * 0, 0.52, z * 0.95, R90, Math.atan2(x, z), 0), '#3a3a3a', 0); }
+          frus(1.0, 0.8, 0.5, 0.85, 0, 0.04, -0.15, '#8f9284'); box(0.8, 0.05, 0.08, 0, 0.3, 0.26, '#222', 0); box(0.08, 0.05, 0.6, 0.47, 0.3, -0.15, '#222', 0);
+          for (let i = 0; i < 6; i++) add(new THREE.BoxGeometry(0.16, 0.08, 0.1), M(-0.5 + i * 0.17, 0.08, 0.7, 0, 0, 0), '#b8a878', 0.2);
+          for (const [a, b] of [[-0.15, -0.15], [0.15, -0.15], [-0.15, 0.15], [0.15, 0.15]]) add(new THREE.BoxGeometry(0.02, 0.9, 0.02), M(0.75 + a * 0.4, 0.95, -0.55 + b * 0.4, b, 0, -a), STEELD, 0); box(0.36, 0.04, 0.08, 0.75, 1.42, -0.55, '#c8ccd2', 0); P[P.length - 1].m = M(0.75, 1.42, -0.55, 0, 0.7, 0);
+          sdoor(0, 1.13, 0.35, 0.32, 0, '#5d666e', 0.04); pole(-0.3, 0.54, -0.15, 1.0, '#cfd3d6'); box(0.36, 0.22, 0.015, -0.11, 1.3, -0.15, col, 0);
+          box(0.5, 0.12, 0.3, -0.6, 0.04, 0.2, '#5a6a4a'); add(new THREE.CylinderGeometry(0.03, 0.03, 0.35, 6), M(-0.4, 0.22, 0.2, 0, 0, R90), '#4a5a3a', 0); box(0.25, 0.08, 0.2, -0.6, 0.16, 0.2, '#4a5a3a');
+          break;
+        }
+        pad(1.45, '#aab6c2');
+        const hx = []; for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2; hx.push([Math.cos(a) * 1.42, Math.sin(a) * 1.42]); }
+        const sh2 = new THREE.Shape(hx.map(p => new THREE.Vector2(p[0], p[1]))); sh2.holes.push(new THREE.Path(hx.map(p => new THREE.Vector2(p[0] * 0.85, p[1] * 0.85))));
+        const sg = new THREE.ExtrudeGeometry(sh2, { depth: 0.5, bevelEnabled: false }); sg.rotateX(-R90); add(sg, M(0, 0.04, 0), WHITE, 0.03);
+        const sg2 = new THREE.ExtrudeGeometry(sh2, { depth: 0.06, bevelEnabled: false }); sg2.rotateX(-R90); add(sg2, M(0, 0.36, 0, 0, 0, 0, 1.005, 1, 1.005), CYAN, 0);
+        for (const [x, z] of hx) { cyl(0.2, 0.24, 0.7, x, 0.04, z, '#dfe6ee', 8); dome(0.2, x, 0.74, z, '#c8d3de'); add(new THREE.CylinderGeometry(0.025, 0.025, 0.35, 6), M(x + 0.1, 0.8, z + 0.1, 0, PI / 4, R90), STEELD, 0); shaft(0.205, 0.245, 0.06, x, 0.5, z, col, 8); }
+        cyl(0.5, 0.55, 0.6, 0, 0.04, 0, '#dfe6ee', 12); lathe([[1.15, 0], [1.1, 0.35], [0.9, 0.7], [0.55, 0.95], [0, 1.05]], 0, 0.04, 0, '#7ff0ff', 16, 0); P[P.length - 1].sh = 0;
+        pole(0, 0.64, 0, 0.75, '#c8d3de'); ball(0.07, 0, 1.45, 0, col, 8); sdoor(0, 1.28, 0.36, 0.35, 0, col, 0.04);
         break;
       }
       case 'temple': {
-        pad(0.95, '#bfae8c');
-        box(1.6, 0.12, 1.3, 0, 0, -0.1, '#d8ccb0'); box(1.45, 0.1, 1.15, 0, 0.12, -0.1, '#e4d8bc');
-        box(1.0, 0.55, 0.75, 0, 0.22, -0.2, e >= 4 ? '#e8e4dc' : '#e8dcc0');
-        for (let i = 0; i < 6; i++) { cyl(0.05, 0.055, 0.55, -0.62 + i * 0.248, 0.22, 0.42, '#f2ead8', 8); cyl(0.05, 0.055, 0.55, -0.62 + i * 0.248, 0.22, -0.62, '#f2ead8', 8); }
-        for (let j = 1; j < 4; j++) { cyl(0.05, 0.055, 0.55, -0.62, 0.22, 0.42 - j * 0.26, '#f2ead8', 8); cyl(0.05, 0.055, 0.55, 0.62, 0.22, 0.42 - j * 0.26, '#f2ead8', 8); }
-        box(1.45, 0.08, 1.15, 0, 0.77, -0.1, '#e4d8bc');
-        if (e === 5) dome(0.55, 0, 0.85, -0.1, '#8fe6f2'); else gable(1.5, 1.2, 0.32, 0, 0.85, -0.1, e >= 3 ? '#9a8a70' : '#c45a3a');
-        door(0, 0.18, 0.2, 0.34); flag(0.8, 0.1, 0.7, 0.8);
-        break;
+        if (e <= 1) {
+          pad(0.95, '#bfae8c');
+          if (e === 0) { for (let i = 0; i < 9; i++) { const a = i / 9 * PI * 2; frus(0.16, 0.12, 0.5 + (i % 3) * 0.1, 0.7, Math.cos(a) * 0.72, 0, Math.sin(a) * 0.72, '#8f887c', 0.15); } box(0.8, 0.08, 0.2, 0, 0.6, -0.72, '#8f887c'); box(0.5, 0.25, 0.3, 0, 0, 0, '#a09888', 0.15); flame(0, 0, 0.25); flag(0.85, 0, 0.85, 0.8); break; }
+          frus(1.75, 1.45, 0.2, 0.9, 0, 0, -0.1, '#d8ccb0'); box(1.5, 0.06, 1.2, 0, 0.2, -0.1, '#e4d8bc', 0);
+          box(0.95, 0.55, 0.7, 0, 0.26, -0.2, '#e8dcc0');
+          const cc = '#f4ecda'; colsX(6, -0.62, 0.62, 0.38, 0.26, 0.55, 0.045, cc); colsX(6, -0.62, 0.62, -0.58, 0.26, 0.55, 0.045, cc); for (let j = 1; j < 4; j++) { column(-0.62, 0.26, 0.38 - j * 0.24, 0.55, 0.045, cc); column(0.62, 0.26, 0.38 - j * 0.24, 0.55, 0.045, cc); }
+          box(1.42, 0.1, 1.12, 0, 0.81, -0.1, '#efe4cc', 0); box(1.43, 0.03, 1.13, 0, 0.84, -0.1, col, 0);
+          roof(1.18, 1.46, 0.28, 0, 0.91, -0.1, R0, 1, R90); ext([[-0.7, 0], [0.7, 0], [0, 0.27]], 0.03, 0, 0.91, 0.47, 0, '#f4ecda'); ext([[-0.18, 0.04], [0.18, 0.04], [0, 0.17]], 0.035, 0, 0.91, 0.475, 0, col);
+          for (const x of [-0.7, 0.7]) ball(0.04, x, 0.95, 0.47, GOLD, 6); ball(0.045, 0, 1.2, 0.47, GOLD, 6);
+          sdoor(0, 0.15, 0.2, 0.34, 0, GOLD, 0.26); steps(3, 0.6, 0, 0.62, 0);
+          for (const x of [-0.75, 0.75]) { cyl(0.06, 0.09, 0.2, x, 0.04, 0.8, '#b8903a', 8); flame(x, 0.8, 0.22); } flag(0.85, 0.04, -0.85, 0.8); break;
+        }
+        if (e === 2) {
+          pad(0.95, '#8f887a');
+          box(0.7, 0.65, 1.4, -0.25, 0, -0.25, STONE, 0.1); roof(1.4, 0.82, 0.55, -0.25, 0.65, -0.25, R0, 1, R90);
+          for (let i = 0; i < 3; i++) { box(0.1, 0.5, 0.14, 0.16, 0, -0.75 + i * 0.4, shade(STONE, -0.08), 0.05); frus(0.1, 0.14, 0.12, 0.3, 0.16, 0.5, -0.75 + i * 0.4, shade(STONE, -0.08)); }
+          wrow(0.105, -0.35, R90, 3, 0.8, 0.22, 0.08, 0.3, 1); shaft(0.32, 0.32, 0.65, -0.25, 0, -0.95, STONE, 8); P.pop(); lathe([[0.34, 0], [0.34, 0.65], [0.3, 0.75], [0, 0.95]], -0.25, 0, -0.95, R0, 8); P[P.length - 1].m = M(-0.25, 0, -1.0 + 0.05, 0, 0, 0, 1, 1, 0.7);
+          const tz = 0.62; box(0.6, 1.2, 0.5, -0.25, 0, tz, STONE, 0.1); cren(0.6, 0.5, -0.25, 1.2, tz, STONE, 0.08); spire(0.27, 0.85, -0.25, 1.2, tz, R0, 8); for (const [x, z] of [[-0.52, tz + 0.22], [0.02, tz + 0.22]]) spire(0.04, 0.22, x, 1.2, z, STONE, 4);
+          adoor(-0.25, tz + 0.25, 0.22, 0.38, 0, STONEL); add(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 12), M(-0.25, 0.7, tz + 0.26, R90, 0, 0), '#3a6aa8', 0); torus(0.12, 0.02, -0.25, 0.7, tz + 0.26, STONEL, 12); P[P.length - 1].m = M(-0.25, 0.7, tz + 0.265);
+          arch(-0.25, 0.95, tz + 0.255, 0.14, 0.2, 0.02, 0, dark); arch(0.055, 0.95, tz, 0.14, 0.2, 0.02, R90, dark);
+          cross(-0.25, 2.12, tz, 0, 0.6, GOLD); cross(-0.25, 2.12, tz, R90, 0.6, GOLD); banner(0.055, 0.6, tz, R90, 0.14, 0.3);
+          for (let i = 0; i < 3; i++) { frus(0.1, 0.06, 0.18, 0.7, 0.55 + (i % 2) * 0.2, 0.04, 0.3 + i * 0.22, '#9a958c'); } flag(0.75, 0.04, -0.75, 0.7); break;
+        }
+        if (e === 3) {
+          pad(0.95, '#b0a68e');
+          box(1.3, 0.6, 1.3, 0, 0, -0.2, W0, 0.03); box(1.36, 0.05, 1.36, 0, 0.6, -0.2, '#f8f4ea', 0); box(1.34, 0.1, 1.34, 0, 0, -0.2, shade(W0, -0.12));
+          for (const [x, z] of [[-0.65, 0.45], [0.65, 0.45], [0.65, -0.85]]) box(0.06, 0.6, 0.06, x, 0, z, '#d8ccb0', 0);
+          shaft(0.42, 0.42, 0.32, 0, 0.65, -0.2, W0, 12); for (let i = 0; i < 8; i++) { const a = i / 8 * PI * 2 + 0.2; box(0.04, 0.32, 0.04, Math.cos(a) * 0.43, 0.65, -0.2 + Math.sin(a) * 0.43, '#f8f4ea', 0); }
+          for (let i = 0; i < 3; i++) arch(Math.cos(0.3 + i * 0.5) * 0.425, 0.71, -0.2 + Math.sin(0.3 + i * 0.5) * 0.425, 0.08, 0.16, 0.02, R90 - 0.3 - i * 0.5, glass);
+          lathe([[0.45, 0], [0.43, 0.14], [0.36, 0.3], [0.24, 0.42], [0.1, 0.48], [0, 0.49]], 0, 0.97, -0.2, COPPER, 12); cupola(0, 1.44, -0.2, 0.08, COPPER); cross(0, 1.78, -0.2, PI / 4, 0.45, GOLD);
+          colsX(4, -0.36, 0.36, 0.62, 0, 0.6, 0.04, '#f8f4ea'); box(0.9, 0.06, 0.35, 0, 0.6, 0.6, '#f8f4ea', 0); roof(0.36, 0.94, 0.24, 0, 0.66, 0.6, '#f8f4ea', 1, R90); ext([[-0.14, 0.03], [0.14, 0.03], [0, 0.12]], 0.02, 0, 0.66, 0.78, 0, col);
+          adoor(0, 0.455, 0.22, 0.4, 0, '#d8ccb0'); wrow(0.655, -0.2, R90, 3, 0.8, 0.22, 0.1, 0.24, 1);
+          for (const x of [-0.55, 0.55]) { box(0.22, 0.95, 0.22, x, 0, 0.32, W0, 0.03); cupola(x, 0.95, 0.32, 0.1, R0); } steps(3, 0.9, 0, 0.8, 0);
+          flag(-0.85, 0.04, -0.85, 0.8); break;
+        }
+        if (e === 4) {
+          pad(0.95, '#8c9096');
+          box(0.9, 0.7, 1.5, -0.2, 0, -0.2, '#c9c4b8', 0.04); roof(1.55, 1.0, 0.55, -0.2, 0.7, -0.2, '#5f646a', 1, R90);
+          for (let i = 0; i < 4; i++) { box(0.08, 0.7, 0.1, 0.27, 0, -0.85 + i * 0.4, '#b8b2a6', 0.03); } wrow(0.255, -0.25, R90, 3, 0.8, 0.12, 0.12, 0.45, 1);
+          ext([[-0.45, 0], [0.45, 0], [0.45, 0.7], [0, 1.25], [-0.45, 0.7]], 0.1, -0.2, 0, 0.58, 0, '#d8d4ca'); arch(-0.2, 0.1, 0.64, 0.4, 0.75, 0.02, 0, '#7fb0d8'); for (let i = 0; i < 3; i++) box(0.015, 0.5, 0.025, -0.33 + i * 0.13, 0.1, 0.65, '#555', 0); sdoor(-0.2, 0.63, 0.2, 0.28, 0, '#d8d4ca');
+          const tx = 0.55, tz = 0.4; frus(0.32, 0.32, 1.75, 0.6, tx, 0, tz, '#d8d4ca', 0.03); for (let i = 0; i < 3; i++) box(0.04, 0.35, 0.02, tx, 0.8 + i * 0.0, tz + 0.12, dark, 0); P.splice(P.length - 2, 2); cross(tx, 1.95, tz, PI / 4, 0.8, GOLD); clock(tx, 1.35, tz + 0.115, 0, 0.07);
+          banner(-0.2, 1.3, 0.64, 0, 0.12, 0.2); hedge(0.5, 0.1, -0.7, 0.8); tree(0.7, -0.55); flag(-0.8, 0.04, -0.85, 0.7); break;
+        }
+        pad(0.95, '#c8d2dc');
+        lathe([[0.8, 0], [0.8, 0.12], [0.6, 0.18], [0.55, 0.4], [0.45, 0.46]], 0, 0.04, 0, '#dfe6ee', 8); shaft(0.56, 0.6, 0.18, 0, 0.18, 0, CYAN, 8);
+        lathe([[0.4, 0], [0.32, 0.6], [0.18, 1.3], [0.06, 1.9], [0, 2.1]], 0, 0.5, 0, WHITE, 6, 0.02);
+        for (let i = 0; i < 3; i++) { const a = i * 2.1; add(new THREE.BoxGeometry(0.05, 1.3, 0.16), M(Math.cos(a) * 0.3, 1.0, Math.sin(a) * 0.3, 0, -a, Math.cos(a) * 0.1), CYAN, 0); }
+        torus(0.5, 0.025, 0, 1.6, 0, col, 18); torus(0.32, 0.02, 0, 2.0, 0, GOLD, 14); ball(0.07, 0, 2.7, 0, '#ffffff', 8);
+        sdoor(0, 0.46, 0.2, 0.3, 0, null, 0.22); steps(3, 0.4, 0, 0.62, 0, '#dfe6ee');
+        flag(0.85, 0.04, -0.85, 0.7); break;
       }
       case 'wall': case 'gate': {
         const wl = ['#8a6238', '#8f877a', '#837d72', '#958d7f', '#8c9095', '#b8c2cc'][e], hh = t === 'gate' ? 0.62 : 0.48;
@@ -526,48 +1108,146 @@ const R3 = {
         break;
       }
       case 'dock': {
-        box(2.0, 0.08, 2.0, 0, 0, 0, e >= 4 ? '#8a8e94' : '#9a7442', 0.15);
-        for (const [x, z] of [[-0.95, 0.95], [0.95, 0.95], [0.95, -0.95], [0.95, 0.1], [0.1, 0.95]]) cyl(0.05, 0.05, 0.4, x, -0.3, z, '#5a3d1a', 6);
-        box(0.85, 0.5, 0.9, -0.45, 0.08, -0.4, e >= 4 ? '#9aa0a8' : wall);
-        if (e === 5) dome(0.42, -0.45, 0.58, -0.4, '#8fe6f2'); else gable(0.95, 1.0, 0.3, -0.45, 0.58, -0.4, e >= 4 ? '#6a7078' : roofA);
-        cyl(0.04, 0.05, 1.2, 0.55, 0.08, -0.55, '#6b4a2b', 6); P.push({ g: new THREE.BoxGeometry(0.05, 0.05, 0.9), m: M(0.55, 1.2, -0.15, 0.3, 0, 0), c: '#6b4a2b', sh: 0 });
-        crate(0.35, 0.55, 0.16); barrel(0.62, 0.68);
-        flag(-0.8, 0.08, 0.6, 0.7);
-        break;
+        const dk = e >= 4 ? (e === 5 ? '#dfe6ee' : '#8a8e94') : e === 1 || e === 3 ? '#b0a690' : '#9a7442';
+        box(2.0, 0.08, 2.0, 0, 0, 0, dk, 0.15);
+        if (e <= 2 && e !== 1) for (let i = 0; i < 10; i++) box(0.012, 0.085, 2.0, -0.9 + i * 0.2, 0, 0, shade(dk, -0.2), 0);
+        for (const [x, z] of [[-0.95, 0.95], [0.95, 0.95], [0.95, -0.95], [0.95, 0.1], [0.1, 0.95]]) cyl(0.05, 0.05, 0.4, x, -0.3, z, e >= 4 ? '#6a6e74' : '#5a3d1a', 6);
+        for (const [x, z] of [[0.9, 0.55], [0.55, 0.9], [0.9, -0.4]]) cyl(0.04, 0.05, 0.1, x, 0.08, z, e === 5 ? CYAN : '#3a3a3a', 6);
+        if (e === 0) {
+          hut(-0.45, -0.45, 0.32, 0.26);
+          for (let i = 0; i < 2; i++) { lathe([[0.0, -0.3], [0.08, -0.15], [0.09, 0.15], [0.0, 0.3]], 0.35 + i * 0.25, 0.12, 0.35, '#7a5232', 6); P[P.length - 1].m = M(0.35 + i * 0.25, 0.14, 0.4, R90, 0, 0, 1, 1, 0.5); }
+          for (const x of [-0.8, -0.6]) post(x, 0.5, 0.4, WOODD, 0.02); box(0.3, 0.02, 0.02, -0.7, 0.36, 0.5, WOODD, 0); for (let i = 0; i < 3; i++) box(0.02, 0.18, 0.02, -0.78 + i * 0.08, 0.2, 0.5, '#b0b0a0', 0);
+          flag(-0.8, 0.08, 0.85, 0.6); break;
+        }
+        if (e === 1) {
+          box(0.95, 0.5, 0.85, -0.45, 0.08, -0.45, W0); for (let i = 0; i < 2; i++) vault(0.24, 0.89, -0.69 + i * 0.48, 0.58, -0.45, 0, R0, 8);
+          sdoor(-0.45, -0.02, 0.24, 0.3, 0, '#f0e2c0', 0.08);
+          const lx = 0.6, lz = -0.6; frus(0.34, 0.34, 0.95, 0.65, lx, 0.08, lz, '#e4d6b4'); box(0.26, 0.04, 0.26, lx, 1.03, lz, '#f4ead0', 0); for (const [a, b] of [[-0.1, -0.1], [0.1, -0.1], [-0.1, 0.1], [0.1, 0.1]]) post(lx + a, lz + b, 0.16, '#f4ead0', 0.015), P[P.length - 1].m = M(lx + a, 1.15, lz + b); roof(0.28, 0.28, 0.12, lx, 1.23, lz, R0, 0); flame(lx, lz, 1.06);
+          for (let i = 0; i < 4; i++) amph(0.1 + i * 0.12, 0.6, 1); flag(-0.8, 0.08, 0.6, 0.7); banner(-0.1, 0.5, -0.02, 0, 0.12, 0.18); break;
+        }
+        if (e === 2) {
+          box(0.9, 0.42, 0.95, -0.45, 0.08, -0.4, '#7a5634', 0.08); timber(-0.45, 0.08, 0, 0.9, 0.08, 0.42, 3); roof(0.98, 1.12, 0.5, -0.45, 0.5, -0.4, R0, 1, R90); adoor(-0.45, 0.085, 0.36, 0.34, 0, WOODD, 0.08);
+          const cx2 = 0.55, cz2 = -0.5; wheel(cx2, 0.4, cz2, PI / 4, 0.28, WOODD, 4); for (const s2 of [-1, 1]) add(new THREE.BoxGeometry(0.04, 1.2, 0.04), M(cx2 + s2 * 0.08, 0.65, cz2 - s2 * 0.08, 0, PI / 4, s2 * 0.1), WOODD, 0); add(new THREE.BoxGeometry(0.05, 0.05, 0.85), M(cx2 + 0.15, 1.2, cz2 + 0.15, 0.3, PI / 4, 0), WOODD, 0); shaft(0.006, 0.006, 0.5, cx2 + 0.38, 0.6, cz2 + 0.38, '#d8c8a0', 3); box(0.12, 0.12, 0.12, cx2 + 0.38, 0.48, cz2 + 0.38, '#9a7442', 0.15);
+          crate(0.35, 0.55, 0.16); barrel(0.62, 0.68); barrel(0.2, 0.75); flag(-0.8, 0.08, 0.6, 0.7); break;
+        }
+        if (e === 3) {
+          box(0.9, 0.6, 0.9, -0.45, 0.08, -0.45, '#b5674a', 0.05); roof(0.95, 0.95, 0.4, -0.45, 0.68, -0.45, R0, 0); wrow(-0.45, 0.005, 0, 2, 0.4, 0.45, 0.1, 0.14, 2); adoor(-0.45, 0.005, 0.24, 0.34, 0, STONEL, 0.08);
+          const lx = 0.55, lz = -0.55; lathe([[0.22, 0], [0.16, 1.1], [0.2, 1.12]], lx, 0.08, lz, '#f4efe2', 10); for (let i = 0; i < 3; i++) shaft(0.2 - i * 0.022, 0.21 - i * 0.022, 0.12, lx, 0.2 + i * 0.35, lz, '#c0392b', 10); shaft(0.13, 0.13, 0.16, lx, 1.2, lz, '#ffe07a', 8); P[P.length - 1].sh = 0; cone(0.17, 0.14, lx, 1.36, lz, '#3a3a3a', 10); torus(0.2, 0.015, lx, 1.2, lz, '#3a3a3a', 12);
+          crate(0.35, 0.55, 0.16); barrel(0.62, 0.68); for (let i = 0; i < 3; i++) add(new THREE.TorusGeometry(0.05, 0.015, 4, 8), M(0.05 + i * 0.1, 0.1, 0.65, R90, 0, 0), '#d8c8a0', 0); flag(-0.8, 0.08, 0.6, 0.7); break;
+        }
+        if (e === 4) {
+          box(0.9, 0.55, 0.9, -0.45, 0.08, -0.45, '#9aa0a8', 0.05); box(0.94, 0.04, 0.94, -0.45, 0.63, -0.45, '#6a7078', 0); sdoor(-0.45, 0.005, 0.5, 0.42, 0, '#5d666e', 0.08); for (let i = 0; i < 5; i++) box(0.48, 0.01, 0.01, -0.45, 0.12 + i * 0.08, 0.025, '#4a5258', 0);
+          const gx = 0.5; for (const z of [-0.85, -0.25]) for (const x of [gx - 0.3, gx + 0.3]) box(0.05, 1.0, 0.05, x, 0.08, z, '#d8a020', 0); for (const z of [-0.85, -0.25]) box(0.65, 0.07, 0.07, gx, 1.08, z, '#d8a020', 0); box(0.09, 0.09, 1.4, gx, 1.15, -0.25, '#d8a020', 0); box(0.15, 0.1, 0.15, gx, 1.05, 0.2, '#555'); shaft(0.006, 0.006, 0.45, gx, 0.6, 0.2, '#333', 3);
+          for (let i = 0; i < 3; i++) box(0.36, 0.18, 0.16, 0.2, 0.08 + (i === 2 ? 0.18 : 0), 0.45 + (i % 2) * 0.18, [col, '#3a8a5a', '#c0392b'][i], 0.05);
+          flag(-0.8, 0.08, 0.6, 0.7); break;
+        }
+        ext([[-0.45, 0], [0.45, 0], [0.45, 0.35], [0.25, 0.55], [-0.45, 0.55]], 0.9, -0.45, 0.08, -0.45, 0, WHITE); box(0.92, 0.04, 0.92, -0.45, 0.4, -0.45, CYAN, 0); sdoor(-0.45, 0.005, 0.4, 0.3, 0, col, 0.08);
+        const ax = 0.55, az = -0.5; cyl(0.12, 0.15, 0.2, ax, 0.08, az, STEELD, 8); add(new THREE.BoxGeometry(0.07, 0.8, 0.07), M(ax, 0.6, az + 0.1, 0.3, 0, 0), '#e8eef4', 0); add(new THREE.BoxGeometry(0.06, 0.07, 0.7), M(ax, 0.97, az + 0.5), '#e8eef4', 0); ball(0.05, ax, 0.9, az + 0.82, CYAN, 6);
+        torus(0.25, 0.02, 0.2, 0.1, 0.55, CYAN, 14); flag(-0.8, 0.08, 0.6, 0.7); break;
       }
       case 'airport': {
-        pad(1.45, '#7d848b');
-        box(2.7, 0.03, 0.7, 0, 0.04, 0.75, '#4a4f55', 0.05);
-        for (let i = -4; i <= 4; i++) box(0.18, 0.005, 0.05, i * 0.3, 0.07, 0.75, '#f2f2e8', 0);
-        P.push({ g: new THREE.CylinderGeometry(0.55, 0.55, 1.5, 16, 1, false, 0, Math.PI), m: M(-0.5, 0.04, -0.45, 0, 0, Math.PI / 2), c: e === 5 ? '#e8eef4' : '#9aa3ac' });
-        box(0.06, 0.5, 1.08, -1.25, 0.04, -0.45, '#5a6068', 0.05);
-        cyl(0.13, 0.16, 1.0, 0.95, 0.04, -0.75, e === 5 ? '#eef3f8' : '#c8ccd2', 10);
-        cyl(0.24, 0.2, 0.22, 0.95, 1.04, -0.75, '#6fb4d0', 10); cone(0.26, 0.12, 0.95, 1.26, -0.75, '#5a6068', 10);
-        flag(1.25, 0.04, 0.2, 0.8);
-        break;
+        const e5 = e >= 5;
+        pad(1.45, e5 ? '#b8c2cc' : '#7d848b');
+        box(2.9, 0.025, 0.72, 0, 0.04, 0.95, e5 ? '#3a4450' : '#3d4248', 0.04); for (const sd of [-0.32, 0.32]) box(2.9, 0.005, 0.025, 0, 0.065, 0.95 + sd, '#f2f2e8', 0);
+        for (let i = -4; i <= 4; i++) box(0.18, 0.005, 0.04, i * 0.3, 0.065, 0.95, '#f2f2e8', 0); for (let i = 0; i < 4; i++) { box(0.03, 0.005, 0.18, -1.35 + i * 0.06, 0.065, 0.95, '#f2f2e8', 0); box(0.03, 0.005, 0.18, 1.17 + i * 0.06, 0.065, 0.95, '#f2f2e8', 0); }
+        for (let i = 0; i < 10; i++) for (const sd of [-0.37, 0.37]) ball(0.018, -1.35 + i * 0.3, 0.07, 0.95 + sd, e5 ? CYAN : i % 2 ? '#ffd35a' : '#ff6a3a', 4);
+        box(0.5, 0.02, 0.4, -0.35, 0.04, 0.42, e5 ? '#3a4450' : '#3d4248', 0.04);
+        const hx = -0.5, hz = -0.55;
+        if (!e5) {
+          ext([[-0.62, 0], [0.62, 0], [0.6, 0.22], [0.5, 0.42], [0.3, 0.58], [0, 0.64], [-0.3, 0.58], [-0.5, 0.42], [-0.6, 0.22]], 1.3, hx, 0.04, hz, 0, '#9aa3ac', 0.03);
+          for (let i = 0; i < 5; i++) ext([[-0.63, 0], [-0.6, 0.22], [-0.5, 0.42], [-0.3, 0.58], [0, 0.64], [0.3, 0.58], [0.5, 0.42], [0.6, 0.22], [0.63, 0], [0.61, 0], [0.58, 0.21], [0.48, 0.4], [0.29, 0.56], [0, 0.62], [-0.29, 0.56], [-0.48, 0.4], [-0.58, 0.21], [-0.61, 0]], 0.03, hx, 0.04, hz - 0.6 + i * 0.3, 0, '#6f7880', 0);
+          ext([[-0.48, 0], [0.48, 0], [0.48, 0.3], [0.38, 0.4], [0.2, 0.48], [0, 0.5], [-0.2, 0.48], [-0.38, 0.4], [-0.48, 0.3]], 0.02, hx, 0.04, hz + 0.655, 0, '#2a3038', 0);
+          box(0.98, 0.04, 0.03, hx, 0.5, hz + 0.67, col, 0);
+        } else {
+          lathe([[0.75, 0], [0.72, 0.2], [0.6, 0.42], [0.38, 0.58], [0, 0.65]], hx, 0.04, hz, WHITE, 10); P[P.length - 1].m = M(hx, 0.04, hz, 0, 0, 0, 1, 1, 0.9); shaft(0.755, 0.755, 0.05, hx, 0.16, hz, CYAN, 10); P[P.length - 1].m = M(hx, 0.185, hz, 0, 0, 0, 1, 1, 0.9);
+          arch(hx, 0.04, hz + 0.66, 0.6, 0.45, 0.04, 0, '#22323c'); torus(0.3, 0.02, hx, 0.34, hz + 0.68, col, 12); P[P.length - 1].m = M(hx, 0.34, hz + 0.68, 0, 0, 0);
+        }
+        // a plane parked in front of the hangar
+        const pxx = hx, pzz = 0.35, pc = e5 ? '#f2f6fa' : '#c8ccd2';
+        add(new THREE.CylinderGeometry(0.05, 0.035, 0.6, 8), M(pxx, 0.16, pzz, R90, 0, 0), pc, 0); cone(0.05, 0.1, pxx, 0.16, pzz + 0.3, pc, 8); P[P.length - 1].m = M(pxx, 0.16, pzz + 0.35, R90, 0, 0);
+        box(0.7, 0.015, 0.13, pxx, 0.15, pzz + 0.02, pc, 0); box(0.26, 0.012, 0.07, pxx, 0.17, pzz - 0.25, pc, 0); box(0.012, 0.12, 0.08, pxx, 0.17, pzz - 0.26, col, 0);
+        const tx = 0.95, tz = -0.75;
+        if (!e5) {
+          box(0.5, 0.35, 0.4, tx - 0.15, 0.04, tz + 0.15, '#c8ccd2'); wrow(tx - 0.15, tz + 0.355, 0, 3, 0.3, 0.2, 0.08, 0.1, 3); sdoor(tx + 0.105, tz + 0.15, 0.12, 0.22, R90, null, 0.04);
+          shaft(0.12, 0.15, 1.0, tx, 0.04, tz, '#dfe3e8', 8); lathe([[0.15, 0], [0.26, 0.06], [0.26, 0.08]], tx, 1.02, tz, '#c8ccd2', 8); shaft(0.25, 0.22, 0.18, tx, 1.1, tz, '#6fb4d0', 8); add(new THREE.CylinderGeometry(0.28, 0.28, 0.03, 8), M(tx, 1.3, tz), '#5a6068', 0); pole(tx, 1.31, tz, 0.25, '#c8ccd2'); ball(0.025, tx, 1.57, tz, '#ff3b3b', 5);
+          const rx = tx - 0.3, rz = tz - 0.35; post(rx, rz, 0.4, STEELD, 0.02); add(new THREE.BoxGeometry(0.3, 0.12, 0.02), M(rx, 0.44, rz, -0.3, PI / 4, 0), '#e8eef4', 0);
+        } else {
+          lathe([[0.2, 0], [0.09, 0.4], [0.07, 0.95], [0.24, 1.05], [0.28, 1.15], [0.2, 1.25], [0, 1.28]], tx, 0.04, tz, WHITE, 10); shaft(0.27, 0.27, 0.06, tx, 1.12, tz, CYAN, 10); torus(0.3, 0.02, tx, 0.7, tz, col, 14); pole(tx, 1.3, tz, 0.25, '#c8d3de');
+        }
+        pole(1.2, 0.04, 0.35, 0.5, '#cfd3d6'); add(new THREE.ConeGeometry(0.05, 0.22, 6), M(1.31, 0.5, 0.35, 0, 0, R90), '#ff7a2a', 0);
+        for (let i = 0; i < 2; i++) { cyl(0.13, 0.13, 0.2, 1.15 - i * 0.3, 0.04, -0.15, '#e8e4dc', 10); dome(0.13, 1.15 - i * 0.3, 0.24, -0.15, '#e8e4dc'); }
+        flag(0.45, 0.04, -1.25, 0.8); break;
       }
       case 'spaceport': {
         pad(1.45, '#9aa3ac');
-        cyl(0.62, 0.62, 0.04, 0.45, 0.04, 0.45, '#6f7880', 24); cyl(0.4, 0.4, 0.045, 0.45, 0.04, 0.45, '#ffd35a', 24); cyl(0.36, 0.36, 0.05, 0.45, 0.04, 0.45, '#6f7880', 24);
-        box(0.9, 0.55, 1.7, -0.85, 0.04, 0, '#eef3f8', 0.1); dome(0.4, -0.85, 0.59, 0, '#8fe6f2');
-        for (let i = 0; i < 3; i++) win(-0.39, 0.38, -0.5 + i * 0.5, Math.PI / 2, '#7ff0ff');
-        cyl(0.1, 0.1, 1.6, 0.45, 0.06, 0.45, '#f4f6f8', 12); cone(0.1, 0.35, 0.45, 1.66, 0.45, col, 12);
-        for (const a2 of [0, 2.1, 4.2]) box(0.04, 0.35, 0.18, 0.45 + Math.cos(a2) * 0.12, 0.06, 0.45 + Math.sin(a2) * 0.12, col, 0);
-        box(0.08, 1.9, 0.08, 0.8, 0.04, 0.45, '#8a929a', 0.05); for (let k = 0; k < 4; k++) box(0.36, 0.04, 0.05, 0.62, 0.4 + k * 0.4, 0.45, '#8a929a', 0);
-        flag(-1.2, 0.04, 1.2, 0.8);
-        break;
+        const lx = 0.45, lz = 0.4;
+        lathe([[0.7, 0], [0.7, 0.06], [0.6, 0.1], [0.42, 0.12]], lx, 0.04, lz, '#6f7880', 20); cyl(0.42, 0.42, 0.13, lx, 0.04, lz, '#3a4048', 16); torus(0.5, 0.015, lx, 0.13, lz, '#ffd35a', 20); P[P.length - 1].m = M(lx, 0.135, lz, R90, 0, 0);
+        for (let i = 0; i < 4; i++) { const a = i * R90 + PI / 4; box(0.06, 0.12, 0.3, lx + Math.cos(a) * 0.32, 0.13, lz + Math.sin(a) * 0.32, '#8a929a', 0); P[P.length - 1].m = M(lx + Math.cos(a) * 0.32, 0.19, lz + Math.sin(a) * 0.32, 0, -a, 0); }
+        lathe([[0.1, 0], [0.11, 0.08], [0.11, 1.25], [0.1, 1.4], [0.07, 1.6], [0.03, 1.72], [0, 1.76]], lx, 0.2, lz, '#f4f6f8', 10);
+        shaft(0.112, 0.112, 0.08, lx, 0.65, lz, col, 10); shaft(0.112, 0.112, 0.04, lx, 1.25, lz, '#2a2a2a', 10);
+        for (const a of [0, 2.1, 4.2]) { add(new THREE.BoxGeometry(0.02, 0.3, 0.15), M(lx + Math.cos(a) * 0.15, 0.34, lz + Math.sin(a) * 0.15, 0, -a, 0), col, 0); }
+        for (const [a, r] of [[0.5, 0.06], [2.6, 0.06]]) { lathe([[r, 0], [r, 0.8], [0, 0.95]], lx + Math.cos(a) * 0.17, 0.2, lz + Math.sin(a) * 0.17, '#e8eef4', 8); }
+        const gx = lx + 0.4, gz = lz - 0.15; for (const [a, b] of [[-0.07, -0.07], [0.07, -0.07], [-0.07, 0.07], [0.07, 0.07]]) shaft(0.012, 0.012, 2.0, gx + a, 0.04, gz + b, '#c0392b', 4); for (let k = 0; k < 8; k++) box(0.15, 0.015, 0.15, gx, 0.2 + k * 0.25, gz, '#8a929a', 0); for (const yy of [0.9, 1.5]) box(0.3, 0.03, 0.04, gx - 0.17, yy, gz + 0.05, '#8a929a', 0); ball(0.03, gx, 2.07, gz, '#ff3b3b', 5);
+        const bx = -0.75, bz = -0.2;
+        box(0.95, 0.42, 1.6, bx, 0.04, bz, '#eef3f8', 0.04); box(0.97, 0.05, 1.62, bx, 0.3, bz, CYAN, 0); wrow(bx + 0.48, bz, R90, 4, 1.2, 0.12, 0.16, 0.1, 0, CYAN);
+        dome(0.38, bx, 0.46, bz - 0.25, '#8fe6f2'); dish(bx + 0.1, 0.46, bz + 0.45, 0.22); P[P.length - 1].m = M(bx + 0.1, 0.5, bz + 0.45, -0.5, 0, -0.5); pole(bx - 0.25, 0.46, bz + 0.55, 0.5, '#c8d3de');
+        sdoor(bx, bz + 0.81, 0.24, 0.26, 0, col, 0.04);
+        for (let i = 0; i < 2; i++) { ball(0.16, -0.6 + i * 0.4, 0.42, 1.05, '#f2f2ee', 10); for (const [a, b] of [[-0.1, 0], [0.1, 0], [0, 0.1], [0, -0.1]]) post(-0.6 + i * 0.4 + a, 1.05 + b, 0.3, STEELD, 0.012); }
+        box(0.5, 0.02, 0.04, 0.2, 0.05, 0.95, '#ffd35a', 0);
+        flag(-1.25, 0.04, 1.25, 0.8); flag(1.25, 0.04, -1.25, 0.8); break;
       }
       case 'wonder': {
         pad(1.45, '#bfae8c');
-        const tiers = [[2.6, 0.32], [2.0, 0.32], [1.45, 0.32], [0.9, 0.28]];
-        const stone = e >= 4 ? ['#e8e4dc', '#d8d4cc'] : ['#d8c49a', '#c8b48a'];
-        let y = 0; tiers.forEach(([w, h], i) => { box(w, h, w, 0, y, 0, stone[i % 2], 0.1); y += h; });
-        for (let i = 0; i < 9; i++) box(0.4, 0.04, 0.12, 0, i * 0.14, 1.3 - i * 0.09, '#b8a478', 0);
-        box(0.5, 0.3, 0.5, 0, y, 0, '#f2d27a'); y += 0.3;
-        cone(0.26, 0.55, 0, y, 0, e === 5 ? '#57e8ff' : '#e8c048', 4);
-        P.push({ g: new THREE.SphereGeometry(0.08, 10, 8), m: M(0, y + 0.62, 0), c: e === 5 ? '#c8fbff' : '#fff3c0' });
-        flag(1.2, 0, -1.2, 1.1); flag(-1.2, 0, 1.2, 1.1);
-        break;
+        if (e <= 1) {
+          const stc = ['#d8c49a', '#c8b48a'], tiers = [[2.7, 0.3], [2.15, 0.3], [1.6, 0.3], [1.1, 0.3]];
+          let y = 0.04; tiers.forEach(([w, h], i) => { frus(w, w, h, (w - 0.08) / w, 0, y, 0, stc[i % 2], 0.08); box(w - 0.035, 0.05, w - 0.035, 0, y + h * 0.5, 0, i % 2 ? GOLD : col, 0); y += h; });
+          for (let i = 0; i < 10; i++) box(0.36, 0.06, 0.12, 0, 0.04 + i * 0.12, 1.32 - i * 0.065, '#e8d8b0', 0);
+          box(0.75, 0.45, 0.6, 0, y, 0, '#f2e6c8'); colsX(4, -0.3, 0.3, 0.32, y, 0.45, 0.03, '#f8f0dc'); box(0.8, 0.06, 0.7, 0, y + 0.45, 0, '#f8f0dc', 0); roof(0.8, 0.7, 0.22, 0, y + 0.51, 0, GOLD, 0.2); sdoor(0, 0.305, 0.16, 0.28, 0, GOLD, y);
+          for (const [x, z] of [[-1.2, 1.2], [1.2, 1.2], [1.2, -1.2], [-1.2, -1.2]]) { frus(0.16, 0.16, 0.9, 0.55, x, 0.04, z, '#e8d8b0'); frus(0.09, 0.09, 0.14, 0, x, 0.94, z, GOLD); }
+          for (const x of [-0.6, 0.6]) { cyl(0.07, 0.1, 0.12, x, y - 0.3, 0.55, '#b8903a', 8); flame(x, 0.55, y - 0.18); }
+          flag(0.25, y + 0.73, 0, 0.6); flag(-0.25, y + 0.73, 0, 0.6); break;
+        }
+        if (e === 2) {
+          const sc = '#b8b2a6', sd2 = '#a49e92';
+          box(0.75, 0.95, 2.3, -0.25, 0.04, -0.15, sc, 0.08); roof(2.3, 0.95, 0.7, -0.25, 0.99, -0.15, '#5c6672', 1, R90);
+          box(2.2, 0.85, 0.6, -0.25, 0.04, -0.3, sc, 0.08); roof(2.2, 0.8, 0.6, -0.25, 0.89, -0.3, '#5c6672', 1);
+          lathe([[0.4, 0], [0.4, 0.95], [0.3, 1.15], [0, 1.4]], -0.25, 0.04, -1.25, sc, 8); P[P.length - 1].m = M(-0.25, 0.04, -1.2, 0, 0, 0, 1, 1, 0.55);
+          for (let i = 0; i < 4; i++) for (const sd of [-1, 1]) { const zz = -0.95 + i * 0.5; if (zz > -0.55 && zz < 0.0) continue; box(0.12, 0.8, 0.18, -0.25 + sd * 0.47, 0.04, zz, sd2, 0.05); frus(0.12, 0.18, 0.25, 0.3, -0.25 + sd * 0.47, 0.84, zz, sd2); add(new THREE.BoxGeometry(0.05, 0.36, 0.05), M(-0.25 + sd * 0.4, 0.95, zz, 0, 0, sd * 0.75), sd2, 0); }
+          wrow(0.13, -0.15, R90, 2, 0.9, 0.3, 0.1, 0.45, 1, '#4a6aa8'); wrow(-0.25, 0.005, 0, 4, 1.6, 0.25, 0.12, 0.4, 1, '#4a6aa8'); P.splice(P.length - 8 + 2, 4);
+          const fz = 1.0; for (const sd of [-1, 1]) { const tx = -0.25 + sd * 0.42; box(0.4, 1.7, 0.4, tx, 0.04, fz, sc, 0.08); box(0.44, 0.06, 0.44, tx, 1.74, fz, '#c8c2b6', 0); spire(0.22, 0.85, tx, 1.8, fz, '#5c6672', 8); for (const [a, b] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) spire(0.035, 0.22, tx + a, 1.8, fz + b, sc, 4); arch(tx, 1.15, fz + 0.205, 0.14, 0.38, 0.02, 0, dark); arch(tx + 0.205 * sd, 1.15, fz, 0.14, 0.38, 0.02, R90, dark); banner(tx, 1.05, fz + 0.205, 0, 0.12, 0.3); }
+          box(0.44, 1.2, 0.3, -0.25, 0.04, fz - 0.05, sc); ext([[-0.22, 0], [0.22, 0], [0, 0.28]], 0.3, -0.25, 1.24, fz - 0.05, 0, sc); adoor(-0.25, fz + 0.105, 0.24, 0.48, 0, '#c8c2b6', 0.04);
+          add(new THREE.CylinderGeometry(0.15, 0.15, 0.02, 12), M(-0.25, 0.85, fz + 0.115, R90, 0, 0), '#3a6aa8', 0); torus(0.15, 0.025, -0.25, 0.85, fz + 0.12, '#c8c2b6', 12); P[P.length - 1].m = M(-0.25, 0.85, fz + 0.12);
+          box(0.5, 0.5, 0.5, -0.25, 1.15, -0.3, sc); cren(0.5, 0.5, -0.25, 1.65, -0.3, sc, 0.07); spire(0.3, 1.2, -0.25, 1.65, -0.3, '#5c6672', 8); ball(0.05, -0.25, 2.88, -0.3, GOLD, 6); cross(-0.25, 3.0, -0.3, PI / 4, 0.7, GOLD);
+          flag(1.2, 0.04, 1.2, 1.1); flag(1.2, 0.04, -1.2, 1.1); break;
+        }
+        if (e === 3) {
+          box(2.5, 0.12, 2.5, 0, 0.04, 0, '#d8ccb0', 0.05); box(1.6, 0.75, 1.6, 0, 0.16, 0, W0, 0.03); box(1.68, 0.07, 1.68, 0, 0.91, 0, '#f8f4ea', 0);
+          for (const [fx, fz, r] of [[0, 0.805, 0], [0.805, 0, R90]]) { wrow(fx, fz, r, 4, 1.1, 0.5, 0.1, 0.25, 1); }
+          shaft(0.62, 0.62, 0.45, 0, 0.98, 0, W0, 16); for (let i = 0; i < 16; i++) { const a = i / 16 * PI * 2; column(Math.cos(a) * 0.68, 0.98, Math.sin(a) * 0.68, 0.45, 0.03, '#f8f4ea'); } add(new THREE.CylinderGeometry(0.74, 0.74, 0.06, 16), M(0, 1.46, 0), '#f8f4ea', 0);
+          lathe([[0.66, 0], [0.64, 0.2], [0.56, 0.42], [0.42, 0.6], [0.22, 0.73], [0, 0.77]], 0, 1.49, 0, COPPER, 16);
+          cupola(0, 2.24, 0, 0.12, COPPER); ball(0.05, 0, 2.66, 0, GOLD, 6);
+          colsX(6, -0.55, 0.55, 1.0, 0.16, 0.7, 0.045, '#f8f4ea'); box(1.3, 0.08, 0.4, 0, 0.86, 0.88, '#f8f4ea', 0); roof(0.4, 1.34, 0.3, 0, 0.94, 0.88, '#f8f4ea', 1, R90); ext([[-0.2, 0.04], [0.2, 0.04], [0, 0.15]], 0.02, 0, 0.94, 1.085, 0, col); adoor(0, 0.805, 0.26, 0.48, 0, '#d8ccb0', 0.16); steps(3, 1.2, 0, 1.12, 0);
+          for (const [x, z] of [[-1.05, -1.05], [1.05, -1.05], [1.05, 1.05], [-1.05, 1.05]]) { shaft(0.13, 0.15, 1.3, x, 0.16, z, W0, 8); add(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 8), M(x, 1.48, z), '#f8f4ea', 0); cupola(x, 1.5, z, 0.11, R0); }
+          for (const [x, z] of [[-1.05, 1.05], [1.05, 1.05]]) banner(x + (x > 0 ? 0.02 : 0), 1.2, z + 0.14, 0, 0.12, 0.35);
+          flag(0, 2.7, 0, 0.5); break;
+        }
+        if (e === 4) {
+          box(2.6, 0.18, 2.6, 0, 0.04, 0, '#c9c4b8', 0.04); for (const [fx, fz, r] of [[0, 1.305, 0], [1.305, 0, R90]]) for (let i = 0; i < 5; i++) { const u = -1.0 + i * 0.5; arch(fx + (r ? 0 : u), 0.04, fz - (r ? u : 0), 0.2, 0.14, 0.02, r, '#7a7468'); }
+          const lg = (a) => { const x0 = Math.cos(a) * 1.0, z0 = Math.sin(a) * 1.0, x1 = Math.cos(a) * 0.32, z1 = Math.sin(a) * 0.32; const L = Math.hypot(x0 - x1, 1.3, z0 - z1); const g1 = new THREE.BoxGeometry(0.16, L, 0.16); const m = new THREE.Matrix4().lookAt(new THREE.Vector3(x0, 0.22, z0), new THREE.Vector3(x1, 1.52, z1), new THREE.Vector3(0, 1, 0)); g1.rotateX(R90); g1.applyMatrix4(m); add(g1, M((x0 + x1) / 2, (0.22 + 1.52) / 2, (z0 + z1) / 2), '#6e5a4a', 0.05); };
+          for (let i = 0; i < 4; i++) lg(PI / 4 + i * R90);
+          for (let i = 0; i < 4; i++) { const a = PI / 4 + i * R90, b = a + R90; const g1 = new THREE.TorusGeometry(0.5, 0.04, 4, 10, PI); add(g1, M((Math.cos(a) + Math.cos(b)) * 0.5 * 0.95, 0.22, (Math.sin(a) + Math.sin(b)) * 0.5 * 0.95, 0, -((a + b) / 2) + R90, 0), '#6e5a4a', 0); }
+          box(0.95, 0.08, 0.95, 0, 1.52, 0, '#5a4a3e'); for (let i = 0; i < 4; i++) { const a = PI / 4 + i * R90; box(0.08, 0.16, 0.08, Math.cos(a) * 0.45, 1.6, Math.sin(a) * 0.45, '#5a4a3e', 0); }
+          frus(0.75, 0.75, 1.4, 0.35, 0, 1.6, 0, '#6e5a4a', 0.05); for (let i = 1; i < 5; i++) { const w = 0.75 * (1 - (1 - 0.35) * i / 5); box(w + 0.05, 0.03, w + 0.05, 0, 1.6 + i * 0.28, 0, '#5a4a3e', 0); }
+          box(0.36, 0.1, 0.36, 0, 3.0, 0, '#5a4a3e'); ball(0.2, 0, 3.22, 0, '#bfe0ee', 10); torus(0.21, 0.02, 0, 3.22, 0, col, 14); lathe([[0.06, 0], [0.03, 0.4], [0.01, 0.6], [0, 0.62]], 0, 3.4, 0, '#6e5a4a', 6); ball(0.04, 0, 4.03, 0, '#ff3b3b', 6);
+          for (const [x, z] of [[-1.2, 1.2], [1.2, -1.2]]) { pole(x, 0.22, z, 0.8, '#cfd3d6'); box(0.3, 0.2, 0.015, x + 0.16, 0.8, z, col, 0); }
+          box(0.8, 0.02, 0.8, 0, 1.56, 0, col, 0); P[P.length - 1].m = M(0, 1.585, 0, 0, 0, 0, 1.22, 1, 1.22); break;
+        }
+        lathe([[1.4, 0], [1.4, 0.1], [1.15, 0.18], [1.0, 0.35], [0.7, 0.45], [0.6, 0.5]], 0, 0.04, 0, '#dfe6ee', 16); torus(1.25, 0.03, 0, 0.2, 0, CYAN, 24);
+        for (let i = 0; i < 4; i++) { const a = PI / 4 + i * R90; add(new THREE.BoxGeometry(0.12, 0.25, 1.0), M(Math.cos(a) * 0.75, 0.3, Math.sin(a) * 0.75, 0, -a + R90, 0), WHITE, 0.03); P[P.length - 1].m = M(Math.cos(a) * 0.75, 0.28, Math.sin(a) * 0.75, 0, -a + R90, 0); box(0.13, 0.03, 1.0, 0, 0, 0, CYAN, 0); P[P.length - 1].m = M(Math.cos(a) * 0.75, 0.42, Math.sin(a) * 0.75, 0, -a + R90, 0); }
+        lathe([[0.45, 0], [0.3, 0.5], [0.16, 1.4], [0.09, 2.6], [0.05, 3.6], [0, 3.8]], 0, 0.5, 0, WHITE, 8, 0.02);
+        for (const [y2, R2, c] of [[1.4, 0.7, CYAN], [2.2, 0.5, col], [3.0, 0.35, CYAN]]) { torus(R2, 0.035, 0, y2, 0, c, 20); for (let i = 0; i < 3; i++) { const a = i * 2.1 + y2; add(new THREE.BoxGeometry(R2, 0.02, 0.02), M(Math.cos(a) * R2 / 2, y2, Math.sin(a) * R2 / 2, 0, -a, 0), '#c8d3de', 0); } }
+        ball(0.14, 0, 4.4, 0, CYAN, 10); torus(0.22, 0.015, 0, 4.4, 0, '#ffffff', 14); P[P.length - 1].m = M(0, 4.4, 0, 0.6, 0, 0.4);
+        flag(1.2, 0.04, 1.2, 1.0); flag(-1.2, 0.04, -1.2, 1.0); break;
       }
     }
     g = this.merge(P);
@@ -598,13 +1278,14 @@ const R3 = {
       const vis = R.entVisible(e); if (!vis) continue;
       seen.add(e.id);
       const ep = G.players[e.o] ? G.players[e.o].e : 0, ci = G.players[e.o] ? G.players[e.o].col : 0, lv = e.t === 'tower' ? (e.lv || 0) : 0;
-      const key = e.t + ep + '_' + ci + '_' + lv;
+      const key = e.t + ep + '_' + ci + '_' + lv + '_' + e.s + '_' + e.x + '_' + e.y;
       let o = this.bobj.get(e.id);
       if (e.tiles) { // bridges are built from their own tiles
         if (!o) { o = new THREE.Mesh(this.bridgeGeo(e, ep), mat); o.castShadow = true; o.receiveShadow = true; o.userData.key = key; this.scene.add(o); this.bobj.set(e.id, o); }
         const p2 = e.done ? 1 : clamp(e.prog || 0, 0, 1); o.scale.set(1, 0.15 + 0.85 * p2, 1);
         continue;
       }
+      if (e.t === 'gate') { this.syncGate(e, ep, ci, o); continue; }
       if (!o || o.userData.key !== key) {
         if (o) this.scene.remove(o);
         o = new THREE.Mesh(this.proto(e.t, ep, ci, lv), mat);
@@ -614,9 +1295,64 @@ const R3 = {
       }
       // rises while under construction
       const p = e.done ? 1 : clamp(e.prog || 0, 0, 1);
-      o.scale.set(1, 0.08 + 0.92 * p, 1);
+      // a city centre that grew from a storehouse with no room keeps the storehouse's ground
+      const k = e.s / (BT[e.t].s || e.s);
+      // people living inside show: a farm with 5 or more stands taller, a storehouse grows step by step up to 50
+      const n = e.gar && e.gar.length ? e.gar.length : (e.garN || 0);
+      let gw = 1, gh = 1;
+      if (e.t === 'farm' && n >= 5) { gh = n >= 15 ? 1.45 : 1.25; gw = n >= 15 ? 1.06 : 1.03; }
+      if (e.t === 'store' && n > 0) { const st = n >= 40 ? 4 : n >= 25 ? 3 : n >= 10 ? 2 : 1; gh = 1 + 0.18 * st; gw = 1 + 0.04 * st; }
+      o.scale.set(k * gw, (0.08 + 0.92 * p) * k * gh, k * gw);
     }
     for (const [id, o] of this.bobj) if (!seen.has(id)) { this.scene.remove(o); this.bobj.delete(id); }
+  },
+  // a gate is a row of up to 3 pieces in a wall: stone or wooden towers at its two ends, a beam across the top,
+  // and a portcullis that rises when the owner's troops come near (never for enemies) and stays down when locked
+  syncGate(e, ep, ci, o) {
+    const nb = (dx, dy) => G.ents.some(g => g.k === 2 && g.t === 'gate' && g.o === e.o && g.x === e.x + dx && g.y === e.y + dy);
+    const wl = (dx, dy) => G.ents.some(g => g.k === 2 && (g.t === 'wall' || g.t === 'gate') && g.o === e.o && g.x === e.x + dx && g.y === e.y + dy);
+    const alongX = (nb(1, 0) || nb(-1, 0)) || (!(nb(0, 1) || nb(0, -1)) && (wl(1, 0) || wl(-1, 0)));
+    const endA = alongX ? !nb(-1, 0) : !nb(0, -1), endB = alongX ? !nb(1, 0) : !nb(0, 1);
+    const key = 'gate' + ep + '_' + ci + '_' + alongX + endA + endB + '_' + e.x + '_' + e.y;
+    if (!o || o.userData.key !== key) {
+      if (o) this.scene.remove(o);
+      const M = c => this.mat('gate_' + c, () => this.stdMat({ color: c, roughness: 0.85, flatShading: true }));
+      const stone = ['#7a5a36', '#9a917f', '#8a8478', '#a39a88', '#8c9095', '#c4ccd4'][ep] || '#8a8478';
+      const dark = ep >= 4 ? '#3a4048' : ep === 0 ? '#5a3c20' : '#3a2a18';
+      const grp = new THREE.Group(), add = (geo, c, x, y, z) => { const m = new THREE.Mesh(geo, M(c)); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; grp.add(m); return m; };
+      const hh = 0.62, L = (x, z) => alongX ? [x, z] : [z, x]; // x along the gate, z across it
+      // beam and battlement over the opening
+      { const [w, d] = L(1.0, 0.42); add(new THREE.BoxGeometry(w, 0.16, d), stone, 0, hh + 0.08, 0); }
+      for (let k = -1; k <= 1; k++) { const [x, z] = L(k * 0.34, 0), [w, d] = L(0.16, 0.42); add(new THREE.BoxGeometry(w, 0.1, d), stone, x, hh + 0.21, z); }
+      // towers at the two ends, with a cone or flat roof and an owner-colour band
+      for (const [isEnd, sgn] of [[endA, -1], [endB, 1]]) {
+        if (!isEnd) continue;
+        const [x, z] = L(sgn * 0.42, 0);
+        if (ep === 0) { add(new THREE.CylinderGeometry(0.13, 0.15, hh + 0.4, 7), '#6e4a28', x, (hh + 0.4) / 2, z); add(new THREE.ConeGeometry(0.17, 0.22, 7), '#a07a48', x, hh + 0.51, z); }
+        else {
+          const r = 0.2; add(ep >= 4 ? new THREE.BoxGeometry(r * 2, hh + 0.42, r * 2) : new THREE.CylinderGeometry(r, r * 1.12, hh + 0.42, 10), stone, x, (hh + 0.42) / 2, z);
+          add(new THREE.CylinderGeometry(r * 1.05, r * 1.05, 0.06, ep >= 4 ? 4 : 10), COLORS[ci].c, x, hh + 0.3, z);
+          if (ep >= 2 && ep <= 3) add(new THREE.ConeGeometry(r * 1.25, 0.32, 10), ep === 2 ? '#8a3a2a' : '#4a5a6a', x, hh + 0.58, z);
+          else add(new THREE.CylinderGeometry(r * 1.15, r * 1.15, 0.08, ep >= 4 ? 4 : 10), stone, x, hh + 0.46, z);
+        }
+      }
+      // the portcullis: vertical bars with cross bars, slides up into the beam
+      const door = new THREE.Group(); grp.add(door); grp.userData.door = door;
+      const bars = 6;
+      for (let k = 0; k < bars; k++) { const [x, z] = L(-0.42 + k * 0.84 / (bars - 1), 0); const m = new THREE.Mesh(new THREE.BoxGeometry(0.035, hh - 0.02, 0.035), M(dark)); m.position.set(x, (hh - 0.02) / 2, z); m.castShadow = true; door.add(m); }
+      for (const y of [0.12, 0.32, 0.5]) { const [w, d] = L(0.9, 0.03); const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, d), M(dark)); m.position.set(0, y, 0); door.add(m); }
+      grp.position.set(e.x + 0.5, 0, e.y + 0.5);
+      grp.userData.key = key; grp.userData.open = 0;
+      this.scene.add(grp); this.bobj.set(e.id, grp); o = grp;
+    }
+    const p = e.done ? 1 : clamp(e.prog || 0, 0, 1);
+    o.scale.set(1, 0.08 + 0.92 * p, 1);
+    // open while an own (or allied) soldier or worker is close and the gate isn't locked
+    const locked = e.lk || e.lkN, cx = e.x + 0.5, cy = e.y + 0.5;
+    let near = false;
+    if (e.done && !locked) for (const u of G.ents) if (u.k === 1 && (u.o === e.o || (typeof allied === 'function' && allied(u.o, e.o))) && !UT[u.t].air && Math.abs(u.x - cx) < 2.6 && Math.abs(u.y - cy) < 2.6) { near = true; break; }
+    const k = o.userData.open = clamp(o.userData.open + (near ? 1 : -1) * (R.dt || 0.016) * 2.2, 0, 1);
+    if (o.userData.door) { o.userData.door.position.y = k * 0.5; o.userData.door.scale.y = 1 - k * 0.55; }
   },
   // ---------- units: one instanced mesh per body part, posed every frame ----------
   buildUnitMeshes(w) {

@@ -108,10 +108,10 @@ const NET = {
     let gar = ''; for (const e of G.ents) { const gl = e.k === 2 ? e.gar : e.cargo; if (gl && gl.length) gar += enc(e.id, 3) + B64[Math.min(63, gl.length)]; }
     let tw = ''; for (const e of G.ents) if (e.t === 'tower' && (e.lv || e.upT > 0)) tw += enc(e.id, 3) + B64[e.lv || 0] + B64[e.upT > 0 ? Math.min(62, Math.floor((1 - e.upT / TOWER_UP[(e.lv || 0) + 1].time) * 62)) + 1 : 0];
     const pl = G.players.map(p => [Math.floor(p.res.food), Math.floor(p.res.wood), Math.floor(p.res.stone), Math.floor(p.res.gold), p.e, Math.round(p.adv * 10), p.pop, p.cap, p.alive ? 1 : 0, p.underAttack ? Math.round(G.t - p.underAttack) : 999, p.tech.atk, p.tech.arm, p.tech.gat, p.price.food, p.price.wood, p.price.stone, Math.floor(p.res.iron || 0), p.price.iron || 100, ...TKEYS.slice(3).map(k => p.tech[k] || 0)]);
-    let wk = ''; for (const e of G.ents) { if (e.rsT > 0) wk += enc(e.id, 3) + 'r' + B64[TKEYS.indexOf(e.rsK)] + B64[Math.min(63, Math.floor((1 - e.rsT / e.rsD) * 63))]; else if (e.t === 'wonder' && e.done) wk += enc(e.id, 3) + 'w' + enc(Math.min(4095, Math.floor(e.wt || 0)), 2); }
+    let wk = ''; for (const e of G.ents) { if (e.rsT > 0) wk += enc(e.id, 3) + 'r' + B64[TKEYS.indexOf(e.rsK)] + B64[Math.min(63, Math.floor((1 - e.rsT / e.rsD) * 63))]; else if (e.t === 'wonder' && e.done) wk += enc(e.id, 3) + 'w' + enc(Math.min(4095, Math.floor(e.wt || 0)), 2); if (e.k === 2 && BT[e.t] && e.s !== BT[e.t].s && !e.tiles) wk += enc(e.id, 3) + 's' + B64[e.s] + '0'; if (e.k === 2 && e.t === 'gate' && e.lk) wk += enc(e.id, 3) + 'l10'; if (e.k === 2 && e.t === 'farm' && e.plots) { const pm = plotMask(e); wk += enc(e.id, 3) + 'p' + B64[pm & 63] + B64[pm >> 6]; } }
     const full = G.t - this.lastFull > 4;
     if (full) this.lastFull = G.t;
-    this.emit('st', { f: this.frame, m: 1, t: Math.round(G.t * 10), p: pl, q: q.slice(0, 1200), s: shots.slice(0, 1200), d: deaths.slice(0, 600), x: gone.slice(0, 600), g: gar.slice(0, 600), v: tw.slice(0, 600), w: wk.slice(0, 300), r: rs.length < 900 ? rs : '' });
+    this.emit('st', { f: this.frame, m: 1, t: Math.round(G.t * 10), p: pl, q: q.slice(0, 1200), s: shots.slice(0, 1200), d: deaths.slice(0, 600), x: gone.slice(0, 600), g: gar.slice(0, 600), v: tw.slice(0, 600), w: wk.slice(0, 1200), r: rs.length < 900 ? rs : '' });
     parts.forEach((ps, i) => this.emit('st', { f: this.frame, c: i, nc: parts.length, e: ps }));
     if (rs.length >= 900) for (let i = 0; i < rs.length; i += 2400) this.emit('rs', { r: rs.slice(i, i + 2400) });
     if (full) {
@@ -137,7 +137,7 @@ const NET = {
     this.on('start', m => this.onStart(m.data));
     this.on('st', m => this.onSt(m.data));
     this.on('rs', m => this.onRs(m.data));
-    this.on('over', m => { if (this.mode !== 'guest' || m.isMe) return; const d = m.data; if (d && Array.isArray(d.p) && Array.isArray(d.h)) { this.stats = d; if (UI.over && typeof STATS !== 'undefined') STATS.show(d); } });
+    this.on('over', m => { if (this.mode !== 'guest' || m.isMe) return; const d = m.data; if (d && Array.isArray(d.p) && Array.isArray(d.h)) { const first = !(this.stats && this.stats.fin); this.stats = d; if (d.fin && this.started) { if (first || !UI.over) UI.guestOver(d); } else if (UI.over && typeof STATS !== 'undefined') STATS.show(d); } });
     const hello = () => this.emit('hello', { n: this.nonce, name: this.name, v: window.IMP_VER || '' });
     hello();
     clearInterval(this.helloT);
@@ -146,7 +146,7 @@ const NET = {
   },
   leave() {
     if (this.mode === 'guest' && !this.started) this.emit('bye', { n: this.nonce });
-    clearInterval(this.helloT); clearInterval(this.lobbyT); clearTimeout(this.waitT); clearTimeout(this.giveT); clearInterval(this.viaT); UI.netBanner('');
+    clearInterval(this.helloT); clearInterval(this.lobbyT); clearInterval(this.overT); clearTimeout(this.waitT); clearTimeout(this.giveT); clearInterval(this.viaT); UI.netBanner('');
     for (const u of this.listeners) try { u(); } catch (e) { }
     this.listeners = [];
     if (this.r) { this.r.leave().catch(() => { }); this.r = null; }
@@ -184,7 +184,7 @@ const NET = {
         const cr = st >> 3; if (e.anim === 3) { e.act = WORK_ACTS[cr] || 'build'; e.carry = null; e.carryA = 0; } else { e.carry = cr ? RES[cr - 1] : null; e.carryA = cr ? 5 : 0; }
       } else if (BT[t]) {
         const bx = Math.round(x), by = Math.round(y);
-        if (!e) { e = { id, k: 2, t, o: ow, x: bx, y: by, s: BT[t].s, q: [], qt: 0 }; if (BT[t].bridge) { e.tiles = bridgeTiles(t, bx, by); e.bw = t === 'bridge' ? e.tiles.length : 1; e.bh = t === 'bridge' ? 1 : e.tiles.length; } G.ents.push(e); G.m.set(id, e); setBlock(e, 3); if (t === 'farm') makePlots(e); }
+        if (!e) { if (t === 'wonder' && ow !== this.pid && st < 63) UI.onWonderStart(ow); e = { id, k: 2, t, o: ow, x: bx, y: by, s: BT[t].s, q: [], qt: 0 }; if (BT[t].bridge) { e.tiles = bridgeTiles(t, bx, by); e.bw = t === 'bridge' ? e.tiles.length : 1; e.bh = t === 'bridge' ? 1 : e.tiles.length; } G.ents.push(e); G.m.set(id, e); setBlock(e, 3); if (t === 'farm') makePlots(e); }
         else if (e.t !== t || e.x !== bx || e.y !== by) { setBlock(e, 0); e.t = t; e.s = BT[t].s; e.x = bx; e.y = by; setBlock(e, 3); if (t === 'tc' && e.o === this.pid) UI.onUpgrade(e); }
         const wasDone = e.done;
         { const nh = hpf * BT[t].hp; if (e.o === this.pid && e.done && e.hp != null && nh < e.hp - 0.5) addAlert(e); e.hp = nh; } e.done = st === 63; e.prog = e.done ? 1 : st / 62;
@@ -241,7 +241,8 @@ const NET = {
       for (let o = 0; o + 5 <= vv.length; o += 5) { const b = G.m.get(dec(vv, o, 3)); if (b && b.t === 'tower') { const lv = clamp(B64I[vv[o + 3]] | 0, 0, 3); if (lv > (b.lv || 0) && b.o === this.pid) UI.onBuilt(b, true); b.lv = lv; const pr = B64I[vv[o + 4]] | 0; b.upP = pr ? (pr - 1) / 62 : 0; b.upT = pr ? 1 : 0; } }
       for (const b of G.ents) if (b.t === 'tc') { b.rsT = 0; }
       const wk = typeof d.w === 'string' ? d.w : '';
-      for (let o = 0; o + 6 <= wk.length; o += 6) { const b = G.m.get(dec(wk, o, 3)); if (!b) continue; if (wk[o + 3] === 'r') { b.rsK = TKEYS[B64I[wk[o + 4]]]; b.rsP = B64I[wk[o + 5]] / 63; b.rsT = 1; } else b.wt = dec(wk, o + 4, 2); }
+      for (const b of G.ents) if (b.t === 'gate') b.lkN = 0;
+      for (let o = 0; o + 6 <= wk.length; o += 6) { const b = G.m.get(dec(wk, o, 3)); if (!b) continue; if (wk[o + 3] === 'r') { b.rsK = TKEYS[B64I[wk[o + 4]]]; b.rsP = B64I[wk[o + 5]] / 63; b.rsT = 1; } else if (wk[o + 3] === 's') { const sz = B64I[wk[o + 4]]; if (sz > 0 && sz !== b.s) { setBlock(b, 0); b.s = sz; setBlock(b, 3); } } else if (wk[o + 3] === 'l') b.lkN = 1; else if (wk[o + 3] === 'p') { const pm = B64I[wk[o + 4]] | (B64I[wk[o + 5]] << 6); if (b.t === 'farm' && plotMask(b) !== pm) setPlotMask(b, pm); } else b.wt = dec(wk, o + 4, 2); }
         if (typeof d.r === 'string') this.onRs({ r: d.r });
   },
   onRs(d) {

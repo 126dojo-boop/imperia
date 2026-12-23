@@ -324,6 +324,7 @@ const R = {
     }
     for (const p of FX.list) if (p.k === 'rubble' || p.k === 'corpse') { const [ix, iy] = this.iso(p.x, p.y); if (inView(ix, iy, 60)) this.drawFx(c, p, ix, iy); }
     this.drawSelection(c);
+    try { this.drawHealMarks(c); } catch (e) { }
     if (!this.use3d) for (const r of G.res) {
       if (r.a <= 0) continue;
       const [ix, iy] = this.iso(r.x + 0.5, r.y + 0.5);
@@ -531,6 +532,20 @@ const R = {
       case 'corpse': { c.globalAlpha = Math.min(1, (1 - k) * 2.5); E(c, ix, iy, p.big ? 12 : 7, p.big ? 4 : 2.6, 'rgba(60,20,10,0.35)'); c.fillStyle = COLORS[G.players[p.o] ? G.players[p.o].col : 0].d; c.fillRect(ix - 5, iy - 3, 9, 3); c.globalAlpha = 1; break; }
     }
   },
+  // a small green cross over a wounded unit that a hospital or harbour is mending
+  drawHealMarks(c) {
+    if (!G) return;
+    const hs = G.ents.filter(b => b.k === 2 && (b.t === 'hosp' || b.t === 'dock') && b.done && b.hp > 0);
+    if (!hs.length) return;
+    const pulse = 0.6 + 0.4 * Math.sin(this.time * 5);
+    for (const u of G.ents) {
+      if (u.k !== 1 || u.hp >= maxHp(u) - 0.5 || !R.entVisible(u)) continue;
+      const nav = !!UT[u.t].naval;
+      if (!hs.some(b => b.o === u.o && (b.t === 'dock') === nav && dist(u.x, u.y, b.x + b.s / 2, b.y + b.s / 2) <= 7)) continue;
+      const [ix, iy] = this.iso(u.x, u.y), y = iy - (nav ? 46 : 38);
+      c.globalAlpha = pulse; c.fillStyle = '#5dff8a'; c.fillRect(ix - 1.5, y - 5, 3, 10); c.fillRect(ix - 5, y - 1.5, 10, 3); c.globalAlpha = 1;
+    }
+  },
   drawSelection(c) {
     for (const id of UI.sel) {
       const e = G.m.get(id); if (!e) continue;
@@ -542,6 +557,11 @@ const R = {
         const [ix, iy] = this.iso(e.x + e.s / 2, e.y + e.s / 2), a = e.s * HW, b = e.s * HH;
         c.strokeStyle = col; c.lineWidth = 1.6;
         c.beginPath(); c.moveTo(ix - a, iy); c.lineTo(ix, iy + b); c.lineTo(ix + a, iy); c.lineTo(ix, iy - b); c.closePath(); c.stroke();
+        if ((e.t === 'hosp' || e.t === 'dock') && e.done) { // the healing area: soldiers (or ships) that rest inside it get well
+          const rr = 7;
+          c.setLineDash([6, 4]); c.strokeStyle = 'rgba(120,255,150,0.75)'; c.fillStyle = 'rgba(120,255,150,0.07)'; c.lineWidth = 1.6;
+          c.beginPath(); c.ellipse(ix, iy, rr * HW * Math.SQRT2, rr * HH * Math.SQRT2, 0, 0, Math.PI * 2); c.fill(); c.stroke(); c.setLineDash([]);
+        }
         if (BT[e.t].atk) {
           const up = e.t === 'tower' && TOWER_UP[e.lv || 0], rr = BT[e.t].rng + (up ? up.rng : 0) + e.s / 2;
           c.setLineDash([5, 5]); c.strokeStyle = 'rgba(255,220,140,0.45)'; c.lineWidth = 1.2;

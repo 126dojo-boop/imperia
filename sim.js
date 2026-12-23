@@ -209,6 +209,7 @@ function addBuilding(t, o, x, y, done) {
   const d = BT[t];
   const b = { id: G.nid++, k: 2, t, o, x, y, s: d.s, born: G.t, hp: done ? d.hp : 1, done: !!done, prog: done ? 1 : 0, q: [], qt: 0, gar: [], tk: 0, cd: 0, rx: null, ry: null, scan: 0 };
   G.ents.push(b); G.m.set(b.id, b);
+  if (t === 'wonder' && !done && typeof UI !== 'undefined' && UI.onWonderStart) UI.onWonderStart(o);
   if (d.bridge) { b.tiles = bridgeTiles(t, x, y); b.bw = t === 'bridge' ? b.tiles.length : 1; b.bh = t === 'bridge' ? 1 : b.tiles.length; if (done) bridgeOpen(b); return b; }
   setBlock(b, 3);
   if (t === 'farm') makePlots(b);
@@ -226,6 +227,9 @@ function makePlots(b) {
     b.plots.push([x, y]);
   }
 }
+const PLOT_OFF = [[-2, -2], [0, -2], [2, -2], [2, 0], [2, 2], [0, 2], [-2, 2], [-2, 0]];
+function plotMask(b) { let m = 0; for (const [x, y] of b.plots || []) { const k = PLOT_OFF.findIndex(([dx, dy]) => b.x + dx === x && b.y + dy === y); if (k >= 0) m |= 1 << k; } return m; }
+function setPlotMask(b, m) { clearPlots(b); b.plots = []; b.ps = 2; PLOT_OFF.forEach(([dx, dy], k) => { if (m & (1 << k)) { const x = b.x + dx, y = b.y + dy; b.plots.push([x, y]); for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) if (G.blk[(y + j) * N + x + i] === 0) G.blk[(y + j) * N + x + i] = 4; } }); }
 function plotSize(b) { return b.ps || 1; }
 function plotTiles(b, cb) { const s = plotSize(b); (b.plots || []).forEach(([x, y], i) => { for (let j = 0; j < s; j++) for (let k = 0; k < s; k++) cb(x + k, y + j, i); }); }
 function inPlot(b, x, y) { const s = plotSize(b), tx = Math.floor(x), ty = Math.floor(y); return (b.plots || []).findIndex(([px, py]) => tx >= px && tx < px + s && ty >= py && ty < py + s); }
@@ -283,14 +287,30 @@ let PO = -9;      // owner of the unit being moved: its own gates open for it
 let AIR = false;  // true while an aircraft is being moved: it flies over everything
 function isFree(x, y) { if (x < 0 || y < 0 || x >= N || y >= N) return false; return passI(y * N + x); }
 function passI(i) { if (AIR) return true; const v = G.blk[i]; if (v === 6) return !NAV && G.gateO && G.gateO[i] === PO; return NAV ? v === 1 || v === 5 : v === 0 || v === 4 || v === 5; }
-function gateOpen(b) { G.gateO = G.gateO || {}; const i = b.y * N + b.x; G.blk[i] = 6; G.gateO[i] = b.o; }
+function gateOpen(b) { G.gateO = G.gateO || {}; const i = b.y * N + b.x; G.blk[i] = 6; G.gateO[i] = b.lk ? -2 : b.o; }
+// the piece and its neighbours of the same kind along the wall's line, one on each side (a gate is up to 3 pieces wide)
+function pieceAt(x, y, t, o) { for (const e of G.ents) if (e.k === 2 && e.t === t && e.o === o && e.x === x && e.y === y) return e; return null; }
+function gateDir(b, t) { const n = (dx, dy) => !!(pieceAt(b.x + dx, b.y + dy, t, b.o) || pieceAt(b.x + dx, b.y + dy, t === 'gate' ? 'wall' : 'gate', b.o)); return (n(1, 0) || n(-1, 0)) >= (n(0, 1) || n(0, -1)) ? [1, 0] : [0, 1]; }
+function gateGroup(b, t) {
+  const [dx, dy] = gateDir(b, t);
+  if (t === 'gate') { // the whole gate the piece belongs to
+    let s0 = b; for (let k = 0; k < 2; k++) { const g = pieceAt(s0.x - dx, s0.y - dy, t, b.o); if (!g) break; s0 = g; }
+    const out = [s0]; for (let k = 0; k < 2; k++) { const g = pieceAt(out[out.length - 1].x + dx, out[out.length - 1].y + dy, t, b.o); if (!g) break; out.push(g); }
+    return out.includes(b) ? out : [b];
+  }
+  const out = [b];
+  for (const k of [-1, 1]) { const g = pieceAt(b.x + dx * k, b.y + dy * k, t, b.o); if (g) out.push(g); }
+  return out;
+}
 function isWater(x, y) { return x >= 0 && y >= 0 && x < N && y < N && G.blk[y * N + x] === 1; }
 function landFree(x, y) { const o = NAV; NAV = false; const r = isFree(x, y); NAV = o; return r; }
 function canPlace(t, x, y, strict) {
   if (BT[t].bridge) return t === 'bridge' || t === 'bridgeV' ? (bridgeOK(t, x, y) || !!bridgeAt(x, y)) : false;
   const s = BT[t].s;
   if (BT[t].dock && !coastal(x, y, s)) return false;
-  if (x < 1 || y < 1 || x + s > N - 1 || y + s > N - 1) return false;
+  // walls and gates may stand on the map's last row, so a wall can close off the way along the edge
+  const m = (t === 'wall' || t === 'gate') ? 0 : 1;
+  if (x < m || y < m || x + s > N - m || y + s > N - m) return false;
   for (let j = y; j < y + s; j++) for (let i = x; i < x + s; i++) if (G.blk[j * N + i] !== 0) return false;
   if (strict) {
     for (let j = y - 1; j <= y + s; j++) for (let i = x - 1; i <= x + s; i++) if (G.blk[j * N + i] === 3) return false;
@@ -511,13 +531,22 @@ function exec(pid, c) {
       for (const u of own(pid, c.u, e => e.k === 1 && UT[e.t].heal)) { u.st = 'heal'; u.tgt = t.id; u.path = null; }
       break;
     }
-    case 'tg': case 'tw': { // a wall piece becomes a gate, or a gate a plain wall again
+    case 'tg': case 'tw': { // three wall pieces in a row become a gate, or a gate plain wall again
       const b = G.m.get(c.b); if (!b || b.o !== pid || b.k !== 2 || b.t !== (c.a === 'tg' ? 'wall' : 'gate')) return;
-      if (c.a === 'tg' && !pay(p, BT.gate.cost, 'build')) return;
-      const f = b.hp / BT[b.t].hp;
-      if (c.a === 'tw' && b.done) { if (G.gateO) delete G.gateO[b.y * N + b.x]; setBlock(b, 3); pushOut(b); }
-      b.t = c.a === 'tg' ? 'gate' : 'wall'; b.hp = Math.max(1, Math.round(f * BT[b.t].hp));
-      if (c.a === 'tg' && b.done) gateOpen(b);
+      const grp = gateGroup(b, c.a === 'tg' ? 'wall' : 'gate');
+      for (const g of grp) {
+        if (c.a === 'tg' && !pay(p, BT.gate.cost, 'build')) break;
+        const f = g.hp / BT[g.t].hp;
+        if (c.a === 'tw' && g.done) { if (G.gateO) delete G.gateO[g.y * N + g.x]; setBlock(g, 3); pushOut(g); }
+        g.t = c.a === 'tg' ? 'gate' : 'wall'; g.hp = Math.max(1, Math.round(f * BT[g.t].hp)); g.lk = false;
+        if (c.a === 'tg' && g.done) gateOpen(g);
+      }
+      break;
+    }
+    case 'gl': { // lock or unlock a gate: locked, it opens for nobody
+      const b = G.m.get(c.b); if (!b || b.o !== pid || b.t !== 'gate') return;
+      const lk = !b.lk;
+      for (const g of gateGroup(b, 'gate')) { g.lk = lk; if (g.done) gateOpen(g); }
       break;
     }
     case 'bw': { // a line of wall from one tap to another
@@ -602,6 +631,29 @@ function exec(pid, c) {
       const l = p.tech[c.k] || 0; if (l >= techMax(p, c.k)) return;
       if (!pay(p, T.cost(l), 'tech')) return;
       b.rsT = T.time * (p.ppl === 5 ? 0.7 : 1); b.rsK = c.k; b.rsD = b.rsT;
+      break;
+    }
+    case 'gin': { // settle up to 5 nearby idle workers into a farm or storehouse
+      const b = G.m.get(c.b); if (!b || b.o !== pid || (b.t !== 'store' && b.t !== 'farm') || !b.done) return;
+      const room = 50 - (b.gar ? b.gar.length : 0) - G.ents.filter(u => u.k === 1 && u.st === 'garrison' && u.bid === b.id).length; if (room <= 0) return;
+      const cx = b.x + b.s / 2, cy = b.y + b.s / 2;
+      const ws = G.ents.filter(u => u.k === 1 && u.o === pid && UT[u.t].role === 'wrk' && u.st === 'idle' && dist(u.x, u.y, cx, cy) < 20).sort((a, z) => dist(a.x, a.y, cx, cy) - dist(z.x, z.y, cx, cy)).slice(0, Math.min(5, room));
+      for (const u of ws) { u.bq = null; u.st = 'garrison'; u.bid = b.id; u.path = null; u.repath = 0; }
+      break;
+    }
+    case 'sow': { // plough and sow the farm's empty field squares again, 10 wood each
+      const b = G.m.get(c.b); if (!b || b.o !== pid || b.t !== 'farm' || !b.done) return;
+      b.plots = b.plots || []; b.ps = b.ps || 2;
+      for (const [dx, dy] of [[-2, -2], [0, -2], [2, -2], [2, 0], [2, 2], [0, 2], [-2, 2], [-2, 0]]) {
+        const x = b.x + dx, y = b.y + dy;
+        if (b.plots.some(([px, py]) => px === x && py === y)) continue;
+        let ok = x >= 1 && y >= 1 && x + 2 <= N - 1 && y + 2 <= N - 1;
+        for (let j = 0; ok && j < 2; j++) for (let i = 0; i < 2; i++) if (G.blk[(y + j) * N + x + i] !== 0) { ok = false; break; }
+        if (ok) for (const e of G.ents) if (e.k === 1 && e.x > x - 0.1 && e.x < x + 2.1 && e.y > y - 0.1 && e.y < y + 2.1 && e.o !== pid) { ok = false; break; }
+        if (!ok || !pay(p, { wood: 10 }, 'build')) continue;
+        for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) G.blk[(y + j) * N + x + i] = 4;
+        b.plots.push([x, y]); b.crops = b.crops || []; b.crops[b.plots.length - 1] = 0;
+      }
       break;
     }
     case 'bell': { // call nearby workers into the town center for shelter
@@ -784,6 +836,17 @@ function startGather(u, rid, fid) {
 function startBuild(u, b) { u.st = 'build'; u.bid = b.id; u.path = null; u.repath = 0; }
 
 // distance from point to entity edge
+// an own finished drop-off building touching this deposit (checked twice a second at most)
+const DROPB = new Map();
+function dropBeside(r, o) {
+  let c = DROPB.get(r.id + '_' + o); if (!c) DROPB.set(r.id + '_' + o, c = {});
+  if (c.g === G && c.t === G.t) return c.b;
+  if (c.g === G && G.t - c.at < 0.5 && G.t >= c.at) { const b = c.b && G.m.get(c.b.id); if (!c.b || (b && b.hp > 0)) return c.b; }
+  let best = null;
+  for (const b of G.ents) if (b.k === 2 && b.o === o && b.done && b.hp > 0 && BT[b.t].drop && edgeDist(r.x + 0.5, r.y + 0.5, b) < 1.6) { best = b; break; }
+  c.b = best; c.g = G; c.at = G.t; c.t = G.t;
+  return best;
+}
 function edgeDist(x, y, e) {
   if (e.k === 2) {
     const dx = Math.max(e.x - x, 0, x - (e.x + (e.bw || e.s))), dy = Math.max(e.y - y, 0, y - (e.y + (e.bh || e.s)));
@@ -874,6 +937,8 @@ function heroAura(dt) {
   G.heroes = G.ents.filter(e => e.k === 1 && UT[e.t].hero && e.hp > 0);
   for (const h of G.heroes) nearUnits(h.x, h.y, 5, w => { if (w.o === h.o && w.k === 1 && w.hp < maxHp(w)) w.hp = Math.min(maxHp(w), w.hp + 1.2 * dt); });
   // hospitals heal own units around them
+  // harbours mend own ships within 7 tiles, about 8 life a second
+  for (const b of G.ents) if (b.k === 2 && b.t === 'dock' && b.done && b.hp > 0) nearUnits(b.x + 1, b.y + 1, 7, w => { if (w.o === b.o && w.k === 1 && UT[w.t].naval && w.hp < maxHp(w) && dist(w.x, w.y, b.x + 1, b.y + 1) <= 7) w.hp = Math.min(maxHp(w), w.hp + 8 * dt); });
   for (const b of G.ents) if (b.t === 'hosp' && b.done) { const p = G.players[b.o], r = 2 * (1 + 0.5 * ((p && p.tech.med) || 0)) * dt; nearUnits(b.x + 1, b.y + 1, 7, w => { if (w.o === b.o && w.hp < maxHp(w)) w.hp = Math.min(maxHp(w), w.hp + r); }); }
 }
 function nearUnits(x, y, r, fn) {
@@ -1240,20 +1305,22 @@ function releaseGarrison(b, all) {
 }
 function upgradeStore(b) {
   setBlock(b, 0);
+  const done = (x, y, sz) => {
+    b.t = 'tc'; b.s = sz; b.x = x; b.y = y; b.hp = BT.tc.hp; b.q = []; b.cd = 0; b.upFail = false;
+    setBlock(b, 3); pushOut(b); releaseGarrison(b); updatePop();
+    FX.built(b);
+    if (typeof UI !== 'undefined' && UI.onUpgrade) UI.onUpgrade(b);
+    return true;
+  };
+  // a 3x3 spot that keeps the storehouse's own ground: free tiles only, so no building, tree or deposit is touched
   for (const [dx, dy] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
     const x = b.x + dx, y = b.y + dy;
     let ok = x >= 1 && y >= 1 && x + 3 <= N - 1 && y + 3 <= N - 1;
     for (let j = y; ok && j < y + 3; j++) for (let i = x; i < x + 3; i++) if (G.blk[j * N + i] !== 0) { ok = false; break; }
-    if (ok) {
-      b.t = 'tc'; b.s = 3; b.x = x; b.y = y; b.hp = BT.tc.hp; b.q = []; b.cd = 0;
-      setBlock(b, 3); pushOut(b); releaseGarrison(b); updatePop();
-      FX.built(b);
-      if (typeof UI !== 'undefined' && UI.onUpgrade) UI.onUpgrade(b);
-      return true;
-    }
+    if (ok) return done(x, y, 3);
   }
-  setBlock(b, 3); b.upFail = true;
-  return false;
+  // no room to grow: it becomes a city centre on its own 2x2 ground, so it changes every time
+  return done(b.x, b.y, 2);
 }
 function nearestResOf(b, rtype, pid) {
   let best = null, bd = 12;
@@ -1418,8 +1485,10 @@ function updGather(u, d, p, dt) {
     u.carryA += amt;
     if (u.carryA >= cap || (u.fid == null && src.a <= 0)) {
       // a drop-off right next to the worker: hand it in without walking
-      const dp = nearestDrop(u);
-      if (dp && edgeDist(u.x, u.y, dp) < 1.05) {
+      let dp = nearestDrop(u);
+      // a storehouse built right against the deposit takes it in: every worker on that deposit stays and keeps working
+      if (u.fid == null && src && !(dp && edgeDist(u.x, u.y, dp) < 1.05)) { const sd = dropBeside(src, u.o); if (sd) dp = sd; }
+      if (dp && (edgeDist(u.x, u.y, dp) < 1.05 || (u.fid == null && src && dp === dropBeside(src, u.o)))) {
         const a2 = Math.floor(u.carryA * 10) / 10; p.res[u.carry] += a2; addGath(p, u.carry, a2); u.carryA = 0; u.dropFx = G.t;
         if (u.fid == null && src.a <= 0) { u.ph = 'to'; u.path = null; }
       } else { u.ph = 'ret'; u.path = null; u.repath = 0; }
