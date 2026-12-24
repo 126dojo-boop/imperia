@@ -323,6 +323,7 @@ function drawWorker(c, e, ci, pose, f, act) {
 
 // ---------- soldiers ----------
 const SOLDIER = {
+  spy: [null, null, { body: '#2c2a30', gear: 'hood', pants: '#232126' }, { body: '#2c2a30', gear: 'hood', pants: '#232126' }, { body: '#26262c', gear: 'hood', pants: '#1c1c20' }, { body: '#20232a', gear: 'hood', pants: '#181a1e' }],
   prp: [{ body: '#4a3a6a', gear: 'hood', pants: '#3a2a5a' }, { body: '#4a3a6a', gear: 'hood', pants: '#3a2a5a' }, { body: '#3a2a5a', gear: 'hood', pants: '#2a1a4a' }, { body: '#2a2a4a', gear: 'hood', pants: '#1a1a3a' }, { body: '#3a4a6a', gear: 'cap', pants: '#2a3a5a' }, { body: '#dfe6ee', gear: 'visor', pants: '#9aa7b4' }],
   prs: [{ body: '#d8c8a0', gear: 'hood', pants: '#a89870' }, { body: '#f2ead8', gear: 'band', pants: '#d8ccb0' }, { body: '#5a4a3a', gear: 'hood', pants: '#4a3a2a' }, { body: '#2a2a30', gear: 'hair', pants: '#2a2a30' }, { body: '#f4f6f8', gear: 'cap', pants: '#dfe4ea' }, { body: '#e8f4ff', gear: 'visor', pants: '#c8d8e8' }],
   hro: [{ body: '#8b6b44', gear: 'fur', pants: '#6a4e2e' }, { body: null, gear: 'bronze', pants: '#6e3a20' }, { body: null, gear: 'steel', pants: '#4a5058' }, { body: null, gear: 'tricorn', pants: '#e8e2d0' }, { body: null, gear: 'helmet', pants: '#3c4430' }, { body: null, gear: 'visor', pants: '#8a96a4' }],
@@ -333,6 +334,7 @@ const SOLDIER = {
 function weapon(c, role, e, hx, hy, atk, col) {
   const metal = '#c3cbd2';
   if (role === 'prp') { seg(c, hx, hy + 8, hx + 1, hy - 20, '#3a2a1a', 1.4); C(c, hx + 1, hy - 21, atk ? 3.6 : 2.6, atk ? '#b8f0ff' : '#5ab0ff'); return; }
+  if (role === 'spy') { seg(c, hx, hy + 1, hx + 4, hy - 4, '#c3cbd2', 1.1); C(c, hx, hy + 1, 1.2, '#3a2a1a'); return; } // a short dagger
   if (role === 'prs') { // staff with a light, or a medical case later on
     if (e >= 4) { c.fillStyle = '#f4f6f8'; c.fillRect(hx - 3, hy - 1, 7, 6); c.fillStyle = '#d33'; c.fillRect(hx - 0.5, hy, 2, 4); c.fillRect(hx - 1.5, hy + 1, 4, 2); return; }
     seg(c, hx, hy + 8, hx + 1, hy - 18, '#6e4b2a', 1.3); C(c, hx + 1, hy - 19, atk ? 3.2 : 2.2, atk ? '#fff6a0' : '#ffd86a'); return;
@@ -582,6 +584,23 @@ function drawSchool(c, t, e, ci) {
   else { gable(c, 0.78, 0.6, h, 10, st.rl, st.rr, 0, 0, 0.06); const p = W(0.2, -0.1, h + 10); E(c, p[0], p[1], 6, 5, '#d8c070', 'rgba(80,60,10,0.6)', 0.6); }
   flag(c, W(0.8, 0.7)[0], W(0.8, 0.7)[1], 20, col);
 }
+function drawSpyHouse(c, e, ci) { // dark house with a slim lookout tower and one lit lamp
+  const col = COLORS[ci].c, h = 22, mod = e >= 4;
+  const wl = mod ? '#4a4e56' : '#4e4a50', wr = shade(wl, -0.25), tp = shade(wl, 0.12);
+  castShadow(c, 34, 17, 46, 0.3);
+  pad(c, 0.95, 0.95, mod ? 'rgba(110,116,124,0.7)' : 'rgba(120,108,90,0.6)');
+  const f = cub(c, 0.7, 0.55, h, tp, wl, wr, -0.15, 0.1, 0);
+  for (let i = 0; i < 3; i++) { sWin(c, f.L, 0.15 + i * 0.3, h * 0.55, 0.12, h * 0.26, mod ? 4 : 1); sWin(c, f.R, 0.2 + i * 0.3, h * 0.55, 0.11, h * 0.26, mod ? 4 : 1); }
+  sDoor(c, f.L, 0.7, 0.14, h * 0.5, e);
+  if (mod) cub(c, 0.72, 0.57, 3, '#2e3238', '#2a2e34', '#24282e', -0.15, 0.1, h);
+  else gable(c, 0.7, 0.55, h, 13, '#2e3036', '#24262b', -0.15, 0.1, 0.08);
+  const t = cub(c, 0.26, 0.26, h * 2.3, tp, wl, wr, 0.6, -0.55, 0);
+  sWin(c, t.L, 0.35, h * 1.95, 0.3, h * 0.22, 1); sWin(c, t.R, 0.35, h * 1.95, 0.3, h * 0.22, 1);
+  { const p = W(0.6, -0.55, h * 2.3); if (mod) { L(c, p[0], p[1], p[0], p[1] - 26, '#9aa0a8', 1.6); C(c, p[0], p[1] - 27, 2, '#ff3b30'); } else P(c, [[p[0] - 12, p[1]], [p[0], p[1] - 16], [p[0] + 12, p[1]], [p[0], p[1] + 6]], '#2e3036', 'rgba(0,0,0,0.4)', 0.6); }
+  { const p = W(0.6, -0.29, h * 1.95); C(c, p[0] - 3, p[1] - 3, 2.2, '#ffcf6a'); }
+  { const p = W(-0.15, 0.68, h * 0.55); C(c, p[0], p[1], 2.4, 'rgba(255,190,90,0.95)'); C(c, p[0], p[1], 5, 'rgba(255,190,90,0.25)'); }
+  flag(c, W(-0.85, 0.8)[0], W(-0.85, 0.8)[1], 18, col);
+}
 function drawSpaceport(c, e, ci) {
   const col = COLORS[ci].c, h = 18;
   castShadow(c, 52, 26, 60, 0.28);
@@ -762,7 +781,7 @@ function drawUnit(c, key, ci, pose, f, act) {
   if (d.role === 'wrk') drawWorker(c, d.e, ci, pose, f, act);
   else if (d.role === 'har') drawHar(c, d.e, ci, pose, f);
   else if (d.role === 'aa') drawAA(c, d.e, ci, pose, f);
-  else if (d.role === 'inf' || d.role === 'pik' || d.role === 'rng' || d.role === 'prs' || d.role === 'prp') drawSoldier(c, d.role, d.e, ci, pose, f);
+  else if (d.role === 'inf' || d.role === 'pik' || d.role === 'rng' || d.role === 'prs' || d.role === 'prp' || d.role === 'spy') drawSoldier(c, d.role, d.e, ci, pose, f);
   else if (d.role === 'hro') { c.scale(1.15, 1.15); drawSoldier(c, 'hro', d.e, ci, pose, f); const col = COLORS[ci].c; L(c, -6, -26, -6, -44, '#3a2a1a', 1.2); P(c, [[-6, -44], [3, -41], [-6, -37]], col, '#fff', 0.5); }
   else if (d.role === 'cav') drawCav(c, d.e, ci, pose, f);
   else if (d.naval) drawShip(c, d.role, d.e, ci, pose, f);
@@ -1142,6 +1161,7 @@ function drawBuilding(c, t, e, ci, s, lv) {
   if (t === 'fort') { drawFort(c, e, ci); return; }
   if (t === 'spaceport') { drawSpaceport(c, e, ci); return; }
   if (t === 'univ' || t === 'hosp') { drawSchool(c, t, e, ci); return; }
+  if (t === 'spyh') { drawSpyHouse(c, e, ci); return; }
   if (t === 'wonder') { drawWonder(c, e, ci, lv); return; }
   castShadow(c, a, b, { tc: 62, house: 32, store: 32, bar: 44, fac: 46, tower: 78 }[t] || 36, 0.3);
   const pad = c.createRadialGradient(0, 0, a * 0.5, 0, 0, a * 1.35);

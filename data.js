@@ -46,6 +46,7 @@ const ROLES = {
   sie: { hp: 90, atk: 28, arm: 1, rng: 7, spd: 0.95, cd: 4, sight: 8, cost: { wood: 140, gold: 100 }, time: 22, pop: 3, splash: 0.9 },
   prs: { hp: 45, atk: 0, arm: 0, rng: 4.5, spd: 1.4, cd: 1, sight: 7, cost: { food: 60, gold: 80 }, time: 16, pop: 1, heal: 6 },
   prp: { hp: 40, atk: 0, arm: 0, rng: 7, spd: 1.3, cd: 1, sight: 8, cost: { food: 100, gold: 200 }, time: 24, pop: 2, power: 1 },
+  spy: { hp: 45, atk: 0, arm: 0, rng: 1, spd: 1.75, cd: 1, sight: 9, cost: { food: 60, gold: 120 }, time: 25, pop: 1 },
   hro: { hp: 320, atk: 14, arm: 3, rng: 1.0, spd: 1.8, cd: 1.0, sight: 8, cost: { food: 220, gold: 160 }, time: 30, pop: 2, hero: 1 },
   air: { hp: 150, atk: 13, arm: 1, rng: 4, spd: 3.4, cd: 1.1, sight: 9, cost: { wood: 120, gold: 120, iron: 80 }, time: 24, pop: 2, air: 1 },
   bmb: { hp: 230, atk: 36, arm: 2, rng: 0.9, spd: 2.5, cd: 3, sight: 8, cost: { wood: 160, gold: 160, iron: 140 }, time: 32, pop: 3, air: 1, splash: 1.3, groundOnly: 1 },
@@ -77,6 +78,7 @@ const UNAMES = {
   sie: [null, null, 'კატაპულტა', 'ზარბაზანი', 'რაკეტსატყორცნი', 'პლაზმური ქვემეხი'],
   prs: ['შამანი', 'ქურუმი', 'ბერი', 'მღვდელი', 'სამხედრო ექიმი', 'ნანო-მკურნალი'],
   prp: [null, null, 'წინასწარმეტყველი', 'წინასწარმეტყველი', 'ამინდის ოსტატი', 'ორბიტალური ოპერატორი'],
+  spy: [null, null, 'ჯაშუში', 'ჯაშუში', 'აგენტი', 'აგენტი'],
   hro: [null, 'მხედართმთავარი', 'რაინდი-მეთაური', 'გენერალი', 'მარშალი', 'მეთაური-ანდროიდი'],
   air: [null, null, null, null, 'მოიერიშე თვითმფრინავი', 'რეაქტიული გამანადგურებელი'],
   bmb: [null, null, null, null, 'ბომბდამშენი', 'პლაზმური ბომბდამშენი'],
@@ -158,6 +160,7 @@ const BT = {
   fac: { n: 'საომარი სახელოსნო', s: 3, hp: 1600, cost: { wood: 150, gold: 100 }, time: 32, sight: 6, train: ['cav', 'har', 'sie', 'aa'], ep: 1 },
   market: { n: 'ბაზარი', s: 2, hp: 950, cost: { wood: 175 }, time: 22, sight: 5, ep: 1 },
   wonder: { n: 'საოცრება', s: 3, hp: 6400, cost: { food: 20000, wood: 20000, stone: 20000, gold: 20000 }, time: 600, sight: 8, ep: 2 },
+  spyh: { n: 'ჯაშუშების სახლი', s: 2, hp: 900, cost: { wood: 150, gold: 150 }, time: 30, sight: 6, train: ['spy'], ep: 2, after: 'fort' },
   fort: { n: 'ციხესიმაგრე', s: 3, hp: 5100, cost: { wood: 150, stone: 400, iron: 100 }, time: 60, sight: 10, atk: 14, rng: 7, cd: 1.6, train: ['inf', 'pik', 'rng', 'cav', 'har'], ep: 2 },
   airport: { n: 'აეროდრომი', s: 3, hp: 2250, cost: { wood: 200, stone: 150, iron: 150 }, time: 40, sight: 8, train: ['air', 'hel', 'bmb'], ep: 4 },
   spaceport: { n: 'კოსმოდრომი', s: 3, hp: 2900, cost: { wood: 200, stone: 300, gold: 300, iron: 300 }, time: 50, sight: 9, train: ['sft', 'scr'], ep: 5 },
@@ -182,7 +185,11 @@ const RT = {
   stone: { r: 'stone', amt: 10000, cap: 6 },
   iron: { r: 'iron', amt: 10000, cap: 6 },
   fish: { r: 'food', amt: 900, water: 1 },  // gathered by fishing boats
+  meat: { r: 'food', amt: 250 },            // a hunted deer
 };
+// wild animals: deer to hunt, wolves that go for a worker left alone
+const SPY_BURN_T = 5, FIRE_T = 30, FIRE_DPS = 25; // a spy needs 5 s at a storehouse; the fire burns 30 s at 25 hp/s unless workers put it out
+const ANIMALS = { deer: { n: 'ირემი', hp: 30, spd: 0.7, run: 2.4 }, wolf: { n: 'მგელი', hp: 90, spd: 0.8, run: 2.1, bite: 6 } };
 const GATHER = { food: 0.95, wood: 0.8, gold: 0.7, stone: 0.7, iron: 0.65, farm: 0.42 };
 
 // ---- helpers ----

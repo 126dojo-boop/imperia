@@ -1,6 +1,25 @@
 'use strict';
 // positions travel as 2 base-64 characters: finer steps on the small map, coarser on the bigger ones
 function QP() { return N > 64 ? 32 : 64; }
+// wild animals: 12 characters each (id, kind and state, position, life, facing, the meat it left)
+function aniPack() {
+  let s = '';
+  for (const a of G.ani || []) { if (a.st === 'gone') continue; const k = (a.t === 'wolf' ? 1 : 0) + (a.st === 'dead' ? 2 : 0) + (a.mv ? 4 : 0) + (a.st === 'hunt' ? 8 : 0) + (a.st === 'flee' ? 16 : 0); s += enc(a.id, 2) + B64[k] + enc(a.x * QP(), 2) + enc(a.y * QP(), 2) + B64[Math.min(63, Math.round(Math.max(0, a.hp) / ANIMALS[a.t].hp * 63))] + B64[Math.round(((a.f % 6.2832) + 6.2832) % 6.2832 / 6.2832 * 63)] + enc(a.rid >= 0 ? a.rid : 0, 2) + '0'; }
+  return s.slice(0, 1200);
+}
+function aniUnpack(s) {
+  const old = new Map((G.ani || []).map(a => [a.id, a])), now = performance.now(), out = [];
+  for (let o = 0; o + 12 <= s.length; o += 12) {
+    const id = dec(s, o, 2), k = B64I[s[o + 2]], x = dec(s, o + 3, 2) / QP(), y = dec(s, o + 5, 2) / QP();
+    const t = k & 1 ? 'wolf' : 'deer';
+    let a = old.get(id); if (!a) { a = { id, t, x, y, px: x, py: y }; } else { a.px = a.x; a.py = a.y; }
+    a.nx = x; a.ny = y; a.ts = now; a.t = t;
+    a.st = k & 2 ? 'dead' : k & 8 ? 'hunt' : k & 16 ? 'flee' : 'idle'; a.mv = k & 4 ? 1 : 0;
+    a.hp = B64I[s[o + 7]] / 63 * ANIMALS[t].hp; a.f = B64I[s[o + 8]] / 63 * 6.2832; a.rid = a.st === 'dead' ? dec(s, o + 9, 2) : -1;
+    out.push(a);
+  }
+  G.ani = out;
+}
 // ---- multiplayer over the page's live room (host runs the game, friends send orders) ----
 const NET = {
   room: null, r: null, ready: null, mode: 'sp', code: '', nonce: '', name: '', slots: [], started: false,
@@ -113,10 +132,10 @@ const NET = {
     let gar = ''; for (const e of G.ents) { const gl = e.k === 2 ? e.gar : e.cargo; if (gl && gl.length) gar += enc(e.id, 3) + B64[Math.min(63, gl.length)]; }
     let tw = ''; for (const e of G.ents) if (e.t === 'tower' && (e.lv || e.upT > 0)) tw += enc(e.id, 3) + B64[e.lv || 0] + B64[e.upT > 0 ? Math.min(62, Math.floor((1 - e.upT / TOWER_UP[(e.lv || 0) + 1].time) * 62)) + 1 : 0];
     const pl = G.players.map(p => [Math.floor(p.res.food), Math.floor(p.res.wood), Math.floor(p.res.stone), Math.floor(p.res.gold), p.e, Math.round(p.adv * 10), p.pop, p.cap, p.alive ? 1 : 0, p.underAttack ? Math.round(G.t - p.underAttack) : 999, p.tech.atk, p.tech.arm, p.tech.gat, p.price.food, p.price.wood, p.price.stone, Math.floor(p.res.iron || 0), p.price.iron || 100, ...TKEYS.slice(3).map(k => p.tech[k] || 0)]);
-    let wk = ''; for (const e of G.ents) { if (e.rsT > 0) wk += enc(e.id, 3) + 'r' + B64[TKEYS.indexOf(e.rsK)] + B64[Math.min(63, Math.floor((1 - e.rsT / e.rsD) * 63))]; else if (e.t === 'wonder' && e.done) wk += enc(e.id, 3) + 'w' + enc(Math.min(4095, Math.floor(e.wt || 0)), 2); if (e.k === 2 && BT[e.t] && e.s !== BT[e.t].s && !e.tiles) wk += enc(e.id, 3) + 's' + B64[e.s] + '0'; if (e.k === 2 && e.t === 'gate' && e.lk) wk += enc(e.id, 3) + 'l10'; if (e.k === 2 && e.t === 'farm' && e.plots) { const pm = plotMask(e); wk += enc(e.id, 3) + 'p' + B64[pm & 63] + B64[pm >> 6]; } }
+    let wk = ''; for (const e of G.ents) { if (e.rsT > 0) wk += enc(e.id, 3) + 'r' + B64[TKEYS.indexOf(e.rsK)] + B64[Math.min(63, Math.floor((1 - e.rsT / e.rsD) * 63))]; else if (e.t === 'wonder' && e.done) wk += enc(e.id, 3) + 'w' + enc(Math.min(4095, Math.floor(e.wt || 0)), 2); if (e.k === 2 && BT[e.t] && e.s !== BT[e.t].s && !e.tiles) wk += enc(e.id, 3) + 's' + B64[e.s] + '0'; if (e.k === 2 && e.t === 'gate' && e.lk) wk += enc(e.id, 3) + 'l10'; if (e.k === 2 && e.fire > 0) wk += enc(e.id, 3) + 'f' + B64[Math.min(63, Math.ceil(e.fire))] + '0'; if (e.k === 2 && e.t === 'farm' && e.plots) { const pm = plotMask(e); wk += enc(e.id, 3) + 'p' + B64[pm & 63] + B64[pm >> 6]; } }
     const full = G.t - this.lastFull > 4;
     if (full) this.lastFull = G.t;
-    this.emit('st', { f: this.frame, m: 1, t: Math.round(G.t * 10), p: pl, q: q.slice(0, 1200), s: shots.slice(0, 1200), d: deaths.slice(0, 600), x: gone.slice(0, 600), g: gar.slice(0, 600), v: tw.slice(0, 600), w: wk.slice(0, 1200), r: rs.length < 900 ? rs : '' });
+    this.emit('st', { f: this.frame, m: 1, t: Math.round(G.t * 10), p: pl, q: q.slice(0, 1200), s: shots.slice(0, 1200), d: deaths.slice(0, 600), x: gone.slice(0, 600), g: gar.slice(0, 600), v: tw.slice(0, 600), w: wk.slice(0, 1200), r: rs.length < 900 ? rs : '', an: aniPack() });
     parts.forEach((ps, i) => this.emit('st', { f: this.frame, c: i, nc: parts.length, e: ps }));
     if (rs.length >= 900) for (let i = 0; i < rs.length; i += 2400) this.emit('rs', { r: rs.slice(i, i + 2400) });
     if (full) {
@@ -206,6 +225,7 @@ const NET = {
     }
   },
   onMeta(d) {
+    if (typeof d.an === 'string') aniUnpack(d.an);
     if (Array.isArray(d.p)) {
       d.p.forEach((a, i) => {
         const p = G.players[i]; if (!p || !Array.isArray(a)) return;
@@ -246,8 +266,9 @@ const NET = {
       for (let o = 0; o + 5 <= vv.length; o += 5) { const b = G.m.get(dec(vv, o, 3)); if (b && b.t === 'tower') { const lv = clamp(B64I[vv[o + 3]] | 0, 0, 3); if (lv > (b.lv || 0) && b.o === this.pid) UI.onBuilt(b, true); b.lv = lv; const pr = B64I[vv[o + 4]] | 0; b.upP = pr ? (pr - 1) / 62 : 0; b.upT = pr ? 1 : 0; } }
       for (const b of G.ents) if (b.t === 'tc') { b.rsT = 0; }
       const wk = typeof d.w === 'string' ? d.w : '';
-      for (const b of G.ents) if (b.t === 'gate') b.lkN = 0;
-      for (let o = 0; o + 6 <= wk.length; o += 6) { const b = G.m.get(dec(wk, o, 3)); if (!b) continue; if (wk[o + 3] === 'r') { b.rsK = TKEYS[B64I[wk[o + 4]]]; b.rsP = B64I[wk[o + 5]] / 63; b.rsT = 1; } else if (wk[o + 3] === 's') { const sz = B64I[wk[o + 4]]; if (sz > 0 && sz !== b.s) { setBlock(b, 0); b.s = sz; setBlock(b, 3); } } else if (wk[o + 3] === 'l') b.lkN = 1; else if (wk[o + 3] === 'p') { const pm = B64I[wk[o + 4]] | (B64I[wk[o + 5]] << 6); if (b.t === 'farm' && plotMask(b) !== pm) setPlotMask(b, pm); } else b.wt = dec(wk, o + 4, 2); }
+      const wasF = new Set(); for (const b of G.ents) { if (b.t === 'gate') b.lkN = 0; if (b.k === 2) { if (b.fire > 0) wasF.add(b.id); b.fire = 0; } }
+      for (let o = 0; o + 6 <= wk.length; o += 6) { const b = G.m.get(dec(wk, o, 3)); if (!b) continue; if (wk[o + 3] === 'r') { b.rsK = TKEYS[B64I[wk[o + 4]]]; b.rsP = B64I[wk[o + 5]] / 63; b.rsT = 1; } else if (wk[o + 3] === 's') { const sz = B64I[wk[o + 4]]; if (sz > 0 && sz !== b.s) { setBlock(b, 0); b.s = sz; setBlock(b, 3); } } else if (wk[o + 3] === 'l') b.lkN = 1; else if (wk[o + 3] === 'f') b.fire = B64I[wk[o + 4]]; else if (wk[o + 3] === 'p') { const pm = B64I[wk[o + 4]] | (B64I[wk[o + 5]] << 6); if (b.t === 'farm' && plotMask(b) !== pm) setPlotMask(b, pm); } else b.wt = dec(wk, o + 4, 2); }
+      for (const b of G.ents) if (b.fire > 0 && !wasF.has(b.id) && b.o === this.pid && UI.onFire) UI.onFire(b);
         if (typeof d.r === 'string') this.onRs({ r: d.r });
   },
   onRs(d) {
@@ -271,6 +292,7 @@ const NET = {
       const k = clamp((now - e.ts) / 210, 0, 1);
       e.x = e.px + (e.nx - e.px) * k; e.y = e.py + (e.ny - e.py) * k;
     }
+    for (const a of G.ani || []) if (a.nx != null) { const k = clamp((now - a.ts) / 210, 0, 1); a.x = a.px + (a.nx - a.px) * k; a.y = a.py + (a.ny - a.py) * k; }
     for (let i = G.proj.length - 1; i >= 0; i--) {
       const p = G.proj[i]; p.t += dt;
       if (p.t >= p.dur) { G.proj.splice(i, 1); if (p.splash) FX.boom(p.tx, p.ty, p.kind); else FX.hit(p.tx, p.ty, p.kind); }

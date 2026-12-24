@@ -109,12 +109,34 @@ const AI = {
         for (const w of movers) { const r = nearestRes(w.x, w.y, short, 40, pi, safe) || nearestRes(home[0], home[1], short, 64, pi, safe); if (r) this.ex(pi, { a: 'ga', u: [w.id], r: r.id }); }
       }
     }
-    if (p.e >= 3 && p.diff >= 1 && workers.length >= 18 && count('fort') === 0 && !building('fort') && spare(BT.fort.cost)) this.build(pi, 'fort', this.towardEnemy(pi, home, 8), workers, 0, 5);
+    if (p.e >= 3 && p.diff >= 1 && workers.length >= 18 && count('fort') === 0 && !building('fort') && spare(BT.fort.cost)) { if (!this.build(pi, 'fort', this.towardEnemy(pi, home, 8), workers, 0, 5)) this.build(pi, 'fort', home, workers, 6, 15); }
     if (p.e >= 1 && workers.length >= 16 && count('univ') === 0 && !building('univ') && spare(BT.univ.cost)) this.build(pi, 'univ', home, workers, 5, 12);
     else if (p.e >= 2 && workers.length >= 18 && count('hosp') === 0 && !building('hosp') && spare(BT.hosp.cost)) this.build(pi, 'hosp', home, workers, 4, 10);
     for (const b of blds) if ((b.t === 'univ' || b.t === 'hosp' || (b.t === 'farm' && b === blds.find(x => x.t === 'farm' && x.done))) && b.done && !(b.rsT > 0)) for (const k of techAt(b.t)) { const l = p.tech[k] || 0; if (l < techMax(p, k) && spare(TECH[k].cost(l))) { this.ex(pi, { a: 'rs', b: b.id, k }); break; } }
     for (const u of units) if (UT[u.t].power && !(u.pw > G.t)) { const en = findEnemy(u, u.x, u.y, 9); if (en) { const [ex, ey] = entCenter(en); this.ex(pi, { a: 'cl', u: [u.id], x: ex, y: ey }); } }
     for (const b of blds) if (b.t === 'temple' && b.done && !b.q.length && p.diff >= 2 && bestUnit('prp', p.e) && !units.some(u => UT[u.t].power) && p.pop + 2 <= p.cap && spare(UT[bestUnit('prp', p.e)].cost)) this.ex(pi, { a: 'tr', b: b.id, t: 'prp' });
+    // 4b1. wolves near our workers: the nearest soldiers (or, with none, three workers together) go after them; early on, two workers hunt a nearby deer
+    for (const a of G.ani || []) {
+      if (a.t !== 'wolf' || a.st === 'gone' || a.st === 'dead') continue;
+      if (!workers.some(w => dist(w.x, w.y, a.x, a.y) < 7)) continue;
+      if (units.some(u => u.st === 'hunt' && u.aid === a.id)) continue;
+      const land = army.filter(u => !UT[u.t].air && u.st !== 'attack').sort((x, y) => dist(x.x, x.y, a.x, a.y) - dist(y.x, y.y, a.x, a.y)).slice(0, 3).filter(u => dist(u.x, u.y, a.x, a.y) < 25);
+      const by = land.length ? land : workers.filter(w => dist(w.x, w.y, a.x, a.y) < 8).slice(0, 3);
+      if (by.length) this.ex(pi, { a: 'hunt', u: by.map(u => u.id), d: a.id });
+    }
+    if (p.e <= 1 && workers.length >= 8 && !units.some(u => u.st === 'hunt')) {
+      const deer = (G.ani || []).filter(a => a.t === 'deer' && a.st !== 'gone' && a.st !== 'dead' && dist(a.x, a.y, home[0], home[1]) < 14).sort((x, y) => dist(x.x, x.y, home[0], home[1]) - dist(y.x, y.y, home[0], home[1]))[0];
+      if (deer && !(G.ani || []).some(w => w.t === 'wolf' && w.st !== 'gone' && dist(w.x, w.y, deer.x, deer.y) < 8)) { const hs = workers.filter(w => w.st === 'gather' && w.carry === 'food' && !(w.carryA > 3)).sort((x, y) => dist(x.x, x.y, deer.x, deer.y) - dist(y.x, y.y, deer.x, deer.y)).slice(0, 2); if (hs.length) this.ex(pi, { a: 'hunt', u: hs.map(u => u.id), d: deer.id }); }
+    }
+    // 4b2. a burning building: the nearest two workers go and put it out
+    for (const b of blds) if (b.fire > 0) { const on = workers.filter(w => w.st === 'build' && w.bid === b.id).length; if (on < 2) { const ws = workers.filter(w => !(w.st === 'build' && w.bid === b.id)).sort((x, y) => dist(x.x, x.y, b.x, b.y) - dist(y.x, y.y, b.x, b.y)).slice(0, 2 - on); if (ws.length) this.ex(pi, { a: 'hb', u: ws.map(w => w.id), b: b.id }); } }
+    // 4b3. medium and hard: a spies' house after the fort, one or two spies sent to burn enemy storehouses
+    if (p.diff >= 1 && p.e >= 2 && hasBuilt(pi, 'fort') && workers.length >= 16 && count('spyh') === 0 && !building('spyh') && spare(BT.spyh.cost)) this.build(pi, 'spyh', home, workers, 5, 12);
+    for (const b of blds) if (b.t === 'spyh' && b.done && !b.q.length && spyCount(pi) < (p.diff >= 2 ? 2 : 1) && p.pop < p.cap && spare(UT[bestUnit('spy', p.e)].cost)) this.ex(pi, { a: 'tr', b: b.id, t: 'spy' });
+    for (const u of units) if (UT[u.t].role === 'spy' && u.st === 'idle' && !(u.revT > 0)) {
+      const st = G.ents.filter(e => e.k === 2 && e.t === 'store' && e.done && e.o >= 0 && !allied(e.o, pi) && !(e.fire > 0) && !G.ents.some(g => g.k === 2 && g.o === e.o && (g.t === 'tower' || g.t === 'fort' || g.t === 'tc') && g.done && edgeDist(e.x + e.s / 2, e.y + e.s / 2, g) < 7)).sort((x, y) => dist(x.x, x.y, u.x, u.y) - dist(y.x, y.y, u.x, u.y))[0];
+      if (st) this.ex(pi, { a: 'burn', u: [u.id], b: st.id });
+    }
     // 4c. a temple with a couple of priests, and one hero from the town center
     if (p.e >= 2 && workers.length >= 14 && count('temple') === 0 && !building('temple') && spare(BT.temple.cost)) this.build(pi, 'temple', home, workers, 5, 11);
     const priests = units.filter(u => UT[u.t].heal);
@@ -226,7 +248,7 @@ const AI = {
     // the same order again within a few seconds is not given twice: a person would not repeat it
     const key = JSON.stringify(c); a.seenC = a.seenC || {};
     if (a.seenC[key] != null && a.rt - a.seenC[key] < 8 && c.a !== 'at') return true;
-    const cat = c.a === 'bd' || c.a === 'hb' || c.a === 'del' ? 'b' : c.a === 'ga' || c.a === 'gf' || c.a === 'st' ? 'e' : c.a === 'mv' || c.a === 'at' || c.a === 'bo' || c.a === 'ul' || c.a === 'cl' ? 'm' : 'p';
+    const cat = c.a === 'bd' || c.a === 'hb' || c.a === 'del' ? 'b' : c.a === 'ga' || c.a === 'gf' || c.a === 'st' ? 'e' : c.a === 'mv' || c.a === 'at' || c.a === 'hunt' || c.a === 'burn' || c.a === 'bo' || c.a === 'ul' || c.a === 'cl' ? 'm' : 'p';
     const id = c.b != null ? c.b : c.u && c.u[0], e = id != null ? G.m.get(id) : null;
     const fx = c.x != null && c.a === 'bd' ? c.x : e ? e.x : a.fx, fy = c.y != null && c.a === 'bd' ? c.y : e ? e.y : a.fy;
     const cost = D.act + (cat !== a.lc ? D.sw : 0) + (fx != null && a.fx != null && dist(fx, fy, a.fx, a.fy) > 14 ? D.sw * 0.5 : 0);
@@ -286,7 +308,7 @@ const AI = {
   threat(pi, blds) {
     let best = null, bd = 1e9;
     for (const e of G.ents) {
-      if (allied(e.o, pi) || e.k !== 1) continue;
+      if (allied(e.o, pi) || e.k !== 1 || spyHidden(e, pi)) continue;
       for (const b of blds) {
         const d = edgeDist(e.x, e.y, b);
         if (d < 7 && d < bd) { bd = d; best = e; }
@@ -317,7 +339,8 @@ const AI = {
     for (let tries = 0; tries < 60; tries++) {
       const ang = Math.random() * Math.PI * 2, r = minR + Math.random() * (maxR - minR) + tries * 0.1;
       const x = Math.round(center[0] + Math.cos(ang) * r - s / 2), y = Math.round(center[1] + Math.sin(ang) * r - s / 2);
-      if (canPlace(t, x, y, true)) { this.ex(pi, { a: 'bd', u: [w.id], t, x, y }); return; }
+      if (canPlace(t, x, y, true)) { this.ex(pi, { a: 'bd', u: [w.id], t, x, y }); return true; }
     }
+    return false;
   },
 };

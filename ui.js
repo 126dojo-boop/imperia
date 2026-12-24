@@ -35,7 +35,7 @@ const GLYPH = {
   x: SV('<rect x="6" y="10" width="12" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 10V7a3 3 0 016 0v3" fill="none" stroke="currentColor" stroke-width="2"/>'),
 };
 GLYPH.unload = GLYPH.ungar; GLYPH.rs_frm = GLYPH.rs_gat; GLYPH.rs_edu = GLYPH.rs_arm;
-const TKEY = { wrk: 'w', inf: 'z', pik: 'a', rng: 'x', cav: 'c', har: 'b', sie: 'v', aa: 'q', hro: 'h', prs: 'p', prp: 'o', fsh: 'f', nav: 'n', sub: 'm', bsh: 'j', trn: 't', air: 'i', hel: 'u', bmb: 'k', sft: 'i', scr: 'k' };
+const TKEY = { wrk: 'w', inf: 'z', pik: 'a', rng: 'x', cav: 'c', har: 'b', sie: 'v', aa: 'q', hro: 'h', prs: 'p', prp: 'o', spy: 'y', fsh: 'f', nav: 'n', sub: 'm', bsh: 'j', trn: 't', air: 'i', hel: 'u', bmb: 'k', sft: 'i', scr: 'k' };
 GLYPH.rs_uin = GLYPH.rs_ucv = GLYPH.rs_unv = GLYPH.rs_uar = GLYPH.rs_atk;
 GLYPH.rs_med = SV('<path d="M10 4h4v6h6v4h-6v6h-4v-6H4v-4h6z" fill="#ff6a6a"/>');
 const UI = {
@@ -78,7 +78,13 @@ const UI = {
   onUpgrade(b) { if (MODE !== 'demo' && b.o === R.pid) { this.toast('საწყობი ქალაქის ცენტრად იქცა!', 'big'); SND.play('epoch'); this.sig = ''; } },
   onConvert(t, o) { if (MODE === 'demo') return; if (o === R.pid) this.toast('მტრის ერთეული შენკენ გადმოვიდა'); else if (t.o !== R.pid && this.selSet.has(t.id)) this.setSel(this.sel.filter(i => i !== t.id)); this.sig = ''; },
   onGift(from, to, r, n) { if (MODE !== 'demo' && to === R.pid && G.players[from]) this.toast(G.players[from].name + '-მა გამოგიგზავნა ' + n + ' ' + RESN[r], 'big'); },
+  onWolf(u) { if (MODE === 'demo') return; const t = performance.now(); if (t - (this.wolfT || 0) < 15000) return; this.wolfT = t; this.toast('მგელი მუშას დაესხა თავს!', 'alert'); addAlert(u); },
   onIce(on) { if (MODE !== 'demo') this.toast(on ? 'მდინარე გაიყინა: ჯარი ყინულზე გადავა' : 'ყინული დადნა', on ? 'big' : undefined); },
+  onFire(b) {
+    if (MODE === 'demo' || !G || !b) return;
+    if (b.o === R.pid) { this.toast('საწყობს ცეცხლი გაუჩნდა! გაგზავნე მუშები შესაკეთებლად, ისინი ჩააქრობენ', 'alert'); SND.play('alert'); }
+    else if (G.ents.some(u => u.k === 1 && u.o === R.pid && UT[u.t].role === 'spy' && dist(u.x, u.y, b.x + b.s / 2, b.y + b.s / 2) < b.s + 2)) this.toast('ჯაშუშმა მტრის საწყობს ცეცხლი წაუკიდა');
+  },
   onWonderStart(o) {
     if (MODE === 'demo' || !G || !G.players[o]) return;
     if (o === R.pid) this.toast('საოცრების შენება დაიწყო. მეტოქეებს ეს ეცნობათ');
@@ -216,10 +222,10 @@ const UI = {
         if (units.length) {
           if (workers.length) {
             const keys = { house: 'e', farm: 'f', store: 'r', bar: 'b', fac: 'v', tower: 't', market: 'm', wonder: 'o', dock: 'k', bridge: 'j', wall: 'w', gate: 'g', temple: 'p', airport: 'a', fort: 'q', univ: 'y', hosp: 'h', spaceport: 'x' };
-            for (const t of ['house', 'farm', 'store', 'bar', 'fac', 'tower', 'wall', 'market', 'temple', 'univ', 'hosp', 'fort', 'dock', 'bridge', 'airport', 'spaceport', 'wonder']) {
-              const d = BT[t], lock = (d.ep || 0) > p.e, full = t === 'tower' && towerFull(R.pid);
+            for (const t of ['house', 'farm', 'store', 'bar', 'fac', 'tower', 'wall', 'market', 'temple', 'univ', 'hosp', 'fort', 'spyh', 'dock', 'bridge', 'airport', 'spaceport', 'wonder']) {
+              const d = BT[t], needB = d.after && !hasBuilt(R.pid, d.after), lock = (d.ep || 0) > p.e || needB, full = t === 'tower' && towerFull(R.pid);
               const lim = t === 'tower' && G.towerMax ? ` (${towerCount(R.pid)}/${G.towerMax})` : '';
-              ch += this.btn('bld', iconURL('b', t, ci), d.n + lim, lock ? 'საჭიროა: ' + EPOCHS[d.ep].n : full ? 'კოშკების ლიმიტი ამოიწურა' : costStr(d.cost), !lock && !full && canPay(p, d.cost), `data-t="${t}"`, keys[t]);
+              ch += this.btn('bld', iconURL('b', t, ci), d.n + lim, lock ? 'საჭიროა: ' + (needB ? BT[d.after].n : EPOCHS[d.ep].n) : full ? 'კოშკების ლიმიტი ამოიწურა' : costStr(d.cost), !lock && !full && canPay(p, d.cost), `data-t="${t}"`, keys[t]);
             }
           }
           if (workers.length) ch += this.btn('gar', null, 'ჩასახლება', 'დააჭირე, მერე შეეხე საწყობს ან ფერმას. 5, 15 და 50 მუშაზე ბონუსია', true, '', 'g');
@@ -252,6 +258,7 @@ const UI = {
             for (const role of d.train) {
               const key = role === 'wrk' ? 'wrk' + p.e : bestUnit(role, p.e);
               if (!key) { const fe = UNAMES[role].findIndex(Boolean); ch += this.btn('x', null, UNAMES[role][fe], 'საჭიროა: ' + EPOCHS[fe].n, false); continue; }
+              if (role === 'spy' && spyCount(R.pid) >= 2) { ch += this.btn('x', null, UT[key].n, 'ჯაშუში ერთდროულად მაქსიმუმ 2 გყავს', false); continue; }
               if (role === 'hro' && G.ents.some(x => x.k === 1 && x.o === R.pid && UT[x.t].hero)) { ch += this.btn('x', null, UT[key].n, 'გმირი ერთდროულად მხოლოდ ერთი გყავს', false); continue; }
               ch += this.btn('train', iconURL('u', key, ci), UT[key].n, costStr(UT[key].cost), canPay(p, UT[key].cost), `data-r="${role}"`, TKEY[role]);
             }
@@ -330,6 +337,7 @@ const UI = {
       case 'bld': {
         const t = b.dataset.t, d = BT[t];
         if ((d.ep || 0) > p.e) { this.toast('ჯერ საჭიროა ' + EPOCHS[d.ep].n); return; }
+        if (d.after && !hasBuilt(R.pid, d.after)) { this.toast('ჯერ საჭიროა: ' + BT[d.after].n); return; }
         if (t === 'tower' && towerFull(R.pid)) { this.toast('კოშკების ლიმიტი: ' + G.towerMax); return; }
         if (!canPay(p, d.cost)) { this.toast('არ გყოფნის: ' + this.missing(p, d.cost)); return; }
         const [wx, wy] = R.toWorld(R.W / 2, R.H / 2);
@@ -447,6 +455,17 @@ const UI = {
     }
     const now = performance.now(), lt = this.lastTap || { t: 0 };
     let hit = R.pick(sx, sy, touch);
+    // a wild animal under the finger: send the selected units to hunt it (or gather a deer's meat)
+    if (!hit || !hit.e || hit.e.k !== 1) {
+      let an = null, bd = (touch ? 30 : 20) * Math.max(0.8, R.cam.z);
+      for (const a of G.ani || []) { if (a.st === 'gone' || !R.visible(a.x, a.y)) continue; const [ax, ay] = R.toScreen(a.x, a.y); const d = Math.hypot(ax - sx, ay - 8 * R.cam.z - sy); if (d < bd) { bd = d; an = a; } }
+      if (an) {
+        const mine = this.sel.map(id => G.m.get(id)).filter(u => u && u.k === 1 && u.o === R.pid && !UT[u.t].naval && !UT[u.t].air);
+        if (mine.length) { this.issue({ a: 'hunt', u: mine.map(u => u.id), d: an.id }); this.mark(an.x, an.y, an.t === 'wolf' ? '#ff5a4a' : '#ffe27a'); this.toast(an.st === 'dead' ? 'მუშები ხორცს აგროვებენ' : an.t === 'deer' ? 'ნადირობა: ირემი' : 'მგელზე თავდასხმა'); }
+        else this.toast(an.st === 'dead' ? 'ნანადირევი: ' + RT.meat.amt + ' საკვები. მონიშნე მუშები და დააჭირე' : an.t === 'deer' ? 'ირემი: მონიშნე მუშები ან ჯარი და დააჭირე, რომ ინადირონ' : 'მგელი: მარტო მუშას ესხმის თავს, ჯარის ახლოს არ მიდის');
+        return;
+      }
+    }
     if (shift && kind !== 'right' && hit && hit.e && hit.e.o === R.pid) { // add to or take out of the selection, any mix of units and buildings
       const id = hit.e.id; this.setSel(this.selSet.has(id) ? this.sel.filter(i => i !== id) : this.sel.concat(id)); SND.play('select'); this.lastTap = { t: 0 }; return;
     }
@@ -504,7 +523,13 @@ const UI = {
         this.setSel([e.id]); SND.play('select');
       } else {
         const shooters = this.sel.map(id => G.m.get(id)).filter(b => b && b.k === 2 && b.o === R.pid && b.done && BT[b.t].atk);
-        if (mu.length) { this.issue({ a: 'at', u: mu.map(u => u.id), t: e.id }); const [cx, cy] = entCenter(e); this.mark(cx, cy, '#ff5a4a'); }
+        const spies = mu.filter(u => UT[u.t].role === 'spy'), fighters = mu.filter(u => UT[u.t].role !== 'spy');
+        if (spies.length) {
+          if (e.k === 2 && e.t === 'store' && e.done) { this.issue({ a: 'burn', u: spies.map(u => u.id), b: e.id }); this.mark(e.x + e.s / 2, e.y + e.s / 2, '#ff9a3a'); this.toast('ჯაშუში საწყობისკენ მიდის. 5 წამში ცეცხლს წაუკიდებს'); }
+          else if (!fighters.length) { const [cx, cy] = entCenter(e); this.issue({ a: 'mv', u: spies.map(u => u.id), x: cx, y: cy + (e.k === 2 ? e.s / 2 + 0.6 : 0), am: 0 }); this.toast('ჯაშუში არ იბრძვის. მას მხოლოდ მტრის საწყობის დაწვა შეუძლია'); }
+        }
+        if (fighters.length) { this.issue({ a: 'at', u: fighters.map(u => u.id), t: e.id }); const [cx, cy] = entCenter(e); this.mark(cx, cy, '#ff5a4a'); }
+        else if (spies.length) { /* spies got their order above */ }
         else if (shooters.length) { this.issue({ a: 'bt', u: shooters.map(b => b.id), t: e.id }); const [cx, cy] = entCenter(e); this.mark(cx, cy, '#ff5a4a'); this.toast('კოშკი ამ სამიზნეს ესვრის'); }
         else this.setSel([e.id]);
       }

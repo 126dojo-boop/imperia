@@ -963,6 +963,33 @@ const R3 = {
         const dx = 0.6, dz = 0.45; for (const s2 of [-1, 1]) add(new THREE.BoxGeometry(0.04, 0.45, 0.04), M(dx + s2 * 0.08, 0.25, dz, 0, 0, s2 * 0.25), '#c8d3de', 0); add(new THREE.LatheGeometry([[0, 0], [0.18, 0.04], [0.32, 0.14]].map(p => new THREE.Vector2(p[0], p[1])), 12), M(dx, 0.48, dz, 0.7, PI / 4, 0), '#e8eef4', 0); P[P.length - 1].m = M(dx, 0.48, dz, -0.7, 0, -0.7);
         torus(0.2, 0.02, -0.6, 0.06, 0.55, col, 12); ball(0.08, -0.6, 0.3, 0.55, CYAN, 8); flag(0.85, 0.04, -0.85, 0.7); break;
       }
+      case 'spyh': { // a narrow, dark house with a lookout tower: shutters closed, one lamp lit
+        if (e <= 3) {
+          const SL = '#6e6a72', WL = e === 3 ? '#8a7c6a' : '#7e705e', TB = '#3a2a1c', SLATE = '#4e5560';
+          pad(0.95, '#6e6252');
+          box(1.25, 0.5, 0.85, -0.25, 0, -0.2, SL, 0.08); box(1.35, 0.5, 0.95, -0.25, 0.5, -0.2, WL, 0.06);
+          for (const x of [-0.85, -0.5, -0.15, 0.2, 0.37]) box(0.05, 0.5, 0.02, x, 0.5, 0.275, TB, 0); box(1.36, 0.05, 0.02, -0.25, 0.74, 0.275, TB, 0); box(1.36, 0.05, 0.02, -0.25, 0.97, 0.275, TB, 0);
+          roof(1.45, 1.05, 0.62, -0.25, 1.0, -0.2, SLATE);
+          chim(-0.7, 1.15, -0.45, 0.35, '#4a4448');
+          wrow(-0.25, 0.276, 0, 3, 0.7, 0.62, 0.12, 0.18, 2, '#2a1d12'); wrow(-0.25, 0.226, 0, 2, 0.6, 0.12, 0.11, 0.16, 0, '#1a1410');
+          adoor(0.2, 0.226, 0.2, 0.32, 0, SL); flame(0.36, 0.25, 0.28); box(0.04, 0.12, 0.04, 0.36, 0.28, 0.25, '#2a2a2a', 0);
+          box(0.42, 1.35, 0.42, 0.62, 0, -0.45, SL, 0.08); box(0.5, 0.06, 0.5, 0.62, 1.35, -0.45, '#4a4a50', 0);
+          for (const [x, z] of [[0.41, -0.66], [0.83, -0.66], [0.41, -0.24], [0.83, -0.24]]) shaft(0.02, 0.02, 0.3, x, 1.41, z, TB, 4);
+          roof(0.56, 0.56, 0.4, 0.62, 1.71, -0.45, SLATE, 0);
+          win(0.62, 1.55, -0.235, 0, '#ffcf6a'); win(0.62, 1.0, -0.235, 0, '#1a1410'); win(0.62, 0.6, -0.235, 0, '#1a1410');
+          banner(0.62, 1.32, -0.235, 0, 0.16, 0.3);
+          crate(-0.75, 0.55, 0.16); barrel(-0.5, 0.6); barrel(-0.42, 0.72); crate(0.75, 0.5, 0.12);
+          hedge(1.0, 0.12, -0.25, 0.78); break;
+        }
+        pad(0.95, '#5a5e64');
+        box(1.3, 0.9, 1.0, -0.2, 0, -0.25, '#5e646c', 0.03); for (const yy of [0.18, 0.5]) box(1.32, 0.2, 1.02, -0.2, yy, -0.25, e === 5 ? '#2a5a70' : '#20262e', 0);
+        box(1.34, 0.05, 1.04, -0.2, 0.9, -0.25, '#4a5058', 0); sdoor(0.15, 0.255, 0.2, 0.3, 0, '#4a5058');
+        shaft(0.03, 0.04, 1.6, 0.65, 0, -0.6, '#8a9098', 6); for (const yy of [0.6, 1.0, 1.4]) box(0.24, 0.02, 0.02, 0.65, yy, -0.6, '#8a9098', 0);
+        ball(0.04, 0.65, 1.64, -0.6, '#ff3b30');
+        P.push({ g: new THREE.SphereGeometry(0.28, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2.4), m: M(-0.4, 1.05, -0.3, -0.9, 0.6, 0), c: '#d8dcde' }); shaft(0.03, 0.03, 0.18, -0.4, 0.9, -0.3, '#8a9098', 5);
+        box(0.6, 0.3, 0.04, 0.4, 0, 0.75, '#5e646c', 0); box(0.04, 0.3, 0.5, 0.7, 0, 0.5, '#5e646c', 0);
+        win(-0.6, 0.62, 0.255, 0, e === 5 ? '#7ff0ff' : '#ffcf6a'); flag(-0.85, 0.04, 0.6, 0.8); break;
+      }
       case 'hosp': {
         if (e <= 2) {
           pad(0.95, '#9a8c70');
@@ -1306,6 +1333,55 @@ const R3 = {
     }
     for (const [id, o] of this.bobj) if (!seen.has(id)) { this.scene.remove(o); this.bobj.delete(id); }
   },
+  // wild animals: deer (brown, pale belly and rump, antlers) and grey wolves (low head, bushy tail); legs trot while they move
+  syncAnimals() {
+    if (!this.A) {
+      const mat = this.stdMat({ roughness: 0.9, flatShading: true }), cap = 96;
+      const mk = g => { const im = new THREE.InstancedMesh(g, mat, cap); im.castShadow = true; im.frustumCulled = false; im.count = 0; this.scene.add(im); return im; };
+      const cyl = (r1, r2, h) => new THREE.CylinderGeometry(r1, r2, h, 6).translate(0, -h / 2, 0);
+      this.A = {
+        body: mk(new THREE.SphereGeometry(0.5, 10, 7)),
+        belly: mk(new THREE.SphereGeometry(0.5, 8, 6)),
+        neck: mk(new THREE.CylinderGeometry(0.035, 0.05, 0.2, 6).translate(0, 0.1, 0)),
+        head: mk(new THREE.SphereGeometry(0.5, 8, 6)),
+        snout: mk(new THREE.ConeGeometry(0.035, 0.1, 6).rotateZ(-Math.PI / 2)),
+        ear: mk(new THREE.ConeGeometry(0.02, 0.06, 4)),
+        leg: mk(cyl(0.016, 0.011, 1)),
+        tail: mk(new THREE.ConeGeometry(0.03, 0.16, 5).rotateZ(Math.PI / 2 + 0.6)),
+        antler: mk(new THREE.CylinderGeometry(0.006, 0.01, 0.16, 4).translate(0, 0.08, 0)),
+        rump: mk(new THREE.SphereGeometry(0.035, 6, 5)),
+      };
+    }
+    const A = this.A, m = new THREE.Matrix4(), base = new THREE.Matrix4(), loc = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
+    for (const k in A) A[k].count = 0;
+    const put = (im, x, y, z, rx, ry, rz, sx, sy, sz, c) => {
+      if (im.count >= 96) return;
+      e.set(rx || 0, ry || 0, rz || 0); q.setFromEuler(e); p.set(x, y, z); sc.set(sx, sy, sz); loc.compose(p, q, sc);
+      m.multiplyMatrices(base, loc); im.setMatrixAt(im.count, m); col.set(c); im.setColorAt(im.count, col); im.count++;
+    };
+    for (const a of G.ani || []) {
+      if (a.st === 'gone' || (R.pid >= 0 && !R.visible(a.x, a.y))) continue;
+      const deer = a.t === 'deer', dead = a.st === 'dead', h = R3.height(a.x, a.y);
+      e.set(dead ? Math.PI / 2 : 0, -(a.f || 0), 0, 'YXZ'); q.setFromEuler(e); p.set(a.x, h + (dead ? 0.12 : 0), a.y); sc.set(1, 1, 1); base.compose(p, q, sc);
+      const L = deer ? 0.42 : 0.36, H = deer ? 0.3 : 0.2, fur = deer ? '#8b5a30' : '#75716b', pale = deer ? '#e2c89c' : '#b7b0a5', dark = deer ? '#4a2e18' : '#3e3a36';
+      const run = a.st === 'flee' || a.st === 'hunt', sw = a.mv && !dead ? Math.sin(R.time * (run ? 16 : 8) + a.id) * (run ? 0.6 : 0.35) : 0;
+      put(A.body, 0, H + 0.07, 0, 0, 0, 0, L, deer ? 0.17 : 0.15, deer ? 0.15 : 0.14, fur);
+      put(A.belly, 0, H + 0.03, 0, 0, 0, 0, L * 0.75, 0.08, 0.11, pale);
+      // neck and head: a deer holds its head high, a wolf low and forward
+      const nx = L * 0.42, ny = H + 0.1;
+      put(A.neck, nx, ny, 0, 0, 0, deer ? -0.45 : -1.1, 1, deer ? 1.3 : 0.9, 1, fur);
+      const hx = nx + (deer ? 0.1 : 0.17), hy = ny + (deer ? 0.2 : 0.07);
+      put(A.head, hx, hy, 0, 0, 0, 0, 0.12, 0.08, 0.08, fur);
+      put(A.snout, hx + 0.07, hy - 0.015, 0, 0, 0, 0, 1, 1, 1, deer ? '#5a3a22' : dark);
+      for (const z of [-0.03, 0.03]) put(A.ear, hx - 0.02, hy + 0.05, z, deer ? z * 6 : 0, 0, 0, 1, 1, 1, deer ? fur : dark);
+      if (deer) for (const z of [-0.025, 0.025]) { put(A.antler, hx - 0.01, hy + 0.04, z, z * 14, 0, -0.35, 1, 1, 1, '#d8c7a0'); put(A.antler, hx + 0.02, hy + 0.1, z, z * 20, 0, 0.6, 0.6, 0.6, 0.6, '#d8c7a0'); put(A.antler, hx - 0.05, hy + 0.12, z, z * 20, 0, -0.9, 0.55, 0.55, 0.55, '#d8c7a0'); }
+      // legs swing in pairs
+      for (const [lx, lz, ph] of [[L * 0.3, -0.05, 1], [L * 0.3, 0.05, -1], [-L * 0.3, -0.05, -1], [-L * 0.3, 0.05, 1]]) put(A.leg, lx, H + 0.02, lz, 0, 0, sw * ph, 1, H + 0.02, 1, deer ? '#6a4426' : '#5d5955');
+      if (deer) put(A.rump, -L * 0.5, H + 0.09, 0, 0, 0, 0, 1, 1, 1, '#f4ecdc');
+      else put(A.tail, -L * 0.5, H + 0.07, 0, 0, 0, 0, 1, 1, 1, fur);
+    }
+    for (const k in A) { A[k].instanceMatrix.needsUpdate = true; if (A[k].instanceColor) A[k].instanceColor.needsUpdate = true; }
+  },
   // seasons: snow-white ground in winter, golden in autumn, and a sheet of ice over the river while it is frozen
   syncSeason() {
     if (!this.terr || !G) return;
@@ -1592,6 +1668,7 @@ const R3 = {
     }
     const s = (SOLDIER[r] || SOLDIER.inf)[e] || SOLDIER.inf[0];
     o.gear = s.gear; o.beard = e <= 3 && id % 4 === 0; o.legs = o.shin = s.pants;
+    if (r === 'spy') { Object.assign(o, { top: '#2c2a30', sleeve: '#2c2a30', fore: '#2c2a30', legs: '#232126', shin: '#232126', boot: '#151210', cloak: '#1c1b20', belt: '#3a2c20', tab: { c: col, w: 0.03 }, skirt: null, vest: null, apron: null, hatC: '#1c1b20', beard: false }); return o; }
     if (r === 'prs' || r === 'prp') { Object.assign(o, { top: s.body, sleeve: s.body, fore: s.body, skirt: { c: s.body, len: 0.4 }, belt: e >= 4 ? null : col, tab: e >= 4 ? null : { c: col, w: 0.045 }, boot: '#3a2a1a', hatC: shade(s.body, -0.08) }); if (e >= 4 && r === 'prs') o.tab = { c: '#d33', w: 0.04 }; return o; }
     if (e === 0) { Object.assign(o, { top: tone(col), sleeve: null, fore: null, legs: null, shin: null, boot: null, skirt: { c: '#8b6b44', len: 0.16, m: 'L' }, vest: r === 'inf' || r === 'hro' ? { c: '#8b6b44', m: 'L' } : null, cloak: r === 'hro' ? '#6a4e2e' : null, belt: '#5a3d22', hatC: '#8b6b44' }); return o; }
     if (e === 1) {
@@ -1692,6 +1769,7 @@ const R3 = {
     }
     // soldiers
     // soldiers keep e (the epoch) from above
+    if (d.role === 'spy') { this.put('blade', hand, 0, -0.05, 0, anim === 2 || anim === 3 ? Math.PI / 2 : 0.4, 0, 0, 0.35, 0.55, 0.35, '#c3cbd2'); return; }
     if (d.role === 'prs' || d.role === 'prp') { const tl = this.put('tool', hand, 0, -0.15, 0, 0.2, 0, 0, 1.2, 1.9, 1.2, '#6e4b2a'); if (tl) this.put('sack', new THREE.Matrix4().makeTranslation(0, 0.95, 0).premultiply(tl), 0, 0, 0, 0, 0, 0, 0.6, 0.6, 0.6, d.role === 'prp' ? '#5ab0ff' : e >= 4 ? '#ff4040' : '#ffe27a'); return; }
     if (d.role === 'pik') {
       if (e === 4) { const tl = this.put('tool', hand, 0, -0.12, 0, Math.PI / 2, 0, 0, 3.4, 1.0, 3.4, '#4a5438'); if (tl) this.put('sack', new THREE.Matrix4().makeTranslation(0, 0.52, 0).premultiply(tl), 0, 0, 0, 0, 0, 0, 0.75, 1.1, 0.75, '#7a2a1a'); return; }
@@ -1996,6 +2074,7 @@ const R3 = {
     if (this.waterMat && this.waterMat.normalMap) { this.waterMat.normalMap.offset.x = R.time * 0.03; this.waterMat.normalMap.offset.y = R.time * 0.018; }
     this.syncBuildings(); this.syncUnits(); this.syncProj(); this.syncGhost();
     try { this.syncSeason(); } catch (e) { }
+    try { this.syncAnimals(); } catch (e) { }
     this.placeCamera();
     this.r.render(this.scene, this.cam);
     this.probe(dt);

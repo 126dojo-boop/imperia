@@ -84,6 +84,18 @@ function nearestTile(x, y, ok) {
 }
 // the game is over once everyone still standing is on one side
 function gameDecided() { const al = G.players.map((p, i) => p.alive ? i : -1).filter(i => i >= 0); return al.every(a => al.every(b => allied(a, b))); }
+function hasBuilt(pid, t) { return G.ents.some(b => b.k === 2 && b.o === pid && b.t === t && b.done); }
+function spyCount(pid) { let n = 0; for (const e of G.ents) { if (e.o !== pid) continue; if (e.k === 1 && UT[e.t].role === 'spy') n++; if (e.k === 2 && e.q) n += e.q.filter(k => UT[k] && UT[k].role === 'spy').length; } return n; }
+// a spy is unseen by the enemy unless it comes within 5 tiles of an enemy tower, fort or town centre
+function spyNear(u) { // an enemy tower, fort or town centre within 5 tiles sees the spy
+  for (const b of G.ents) { if (b.k !== 2 || !b.done || b.hp <= 0 || b.o < 0 || allied(b.o, u.o)) continue; if ((b.t === 'tower' || b.t === 'fort' || b.t === 'tc') && edgeDist(u.x, u.y, b) < 5) return true; }
+  return false;
+}
+function spyHidden(u, from) { return u.k === 1 && UT[u.t] && UT[u.t].role === 'spy' && !u.rev && !allied(u.o, from); }
+function spyTick(dt) {
+  for (const u of G.ents) { if (u.k !== 1 || UT[u.t].role !== 'spy') continue; if (u.revT > 0) u.revT -= dt; u.rev = u.revT > 0 || (u.st === 'burn' && u.bT > 0) || spyNear(u); }
+  for (const b of G.ents) { if (b.k !== 2 || !(b.fire > 0)) continue; b.fire -= dt; if (b.fire <= 0) { b.fire = 0; continue; } b.hp -= FIRE_DPS * dt; b.hit = G.t; if (b.o >= 0 && G.players[b.o]) G.players[b.o].underAttack = G.t; if (b.hp <= 0) kill(b, null); }
+}
 function towerCount(pid) { return G.ents.filter(b => b.k === 2 && b.o === pid && b.t === 'tower').length; }
 function towerFull(pid) { return G.towerMax > 0 && towerCount(pid) >= G.towerMax; }
 // research at the town center: one level per epoch reached
@@ -245,6 +257,7 @@ function genMap(rnd, np, mt) {
     const id = G.res.length; G.res.push({ id, t: 'fish', x, y, a: RT.fish.amt, v: Math.floor(rnd() * 1000) }); G.blk[y * N + x] = 2; G.resAt[y * N + x] = id;
   }
   G.resInit = G.res.map(r => r.a);
+  spawnAnimals(rnd);
   // starting town centers and workers
   for (let i = 0; i < G.players.length; i++) {
     const [sx, sy] = G.starts[i];
@@ -257,6 +270,95 @@ function genMap(rnd, np, mt) {
   updatePop();
 }
 
+// ---- wild animals (kept apart from the players' units) ----
+function spawnAnimals(rnd) {
+  G.ani = []; G.aniN = 1;
+  const A = (N * N) / 4096, free = (x, y) => x > 2 && y > 2 && x < N - 3 && y < N - 3 && G.blk[Math.floor(y) * N + Math.floor(x)] === 0;
+  const far = (x, y, r) => G.starts.every(s => dist(x, y, s[0], s[1]) >= r);
+  const pack = (t, n, minD) => {
+    for (let tries = 0; tries < 60; tries++) {
+      const cx = 3 + rnd() * (N - 6), cy = 3 + rnd() * (N - 6);
+      if (!free(cx, cy) || !far(cx, cy, minD)) continue;
+      for (let k = 0; k < n; k++) { const x = cx + (rnd() - 0.5) * 2.5, y = cy + (rnd() - 0.5) * 2.5; if (free(x, y)) G.ani.push({ id: G.aniN++, t, x, y, hp: ANIMALS[t].hp, st: 'idle', f: rnd() * 6.28, hx: cx, hy: cy, wt: rnd() * 4 }); }
+      return;
+    }
+  };
+  for (let i = 0; i < Math.round(5 * A); i++) pack('deer', 3 + Math.floor(rnd() * 2), 13);
+  for (let i = 0; i < Math.round(2 * A); i++) pack('wolf', 2, 20);
+}
+function aniWalk(a, tx, ty, spd, dt) {
+  const dx = tx - a.x, dy = ty - a.y, d = Math.hypot(dx, dy); if (d < 0.05) return true;
+  const st = Math.min(d, spd * dt), nx = a.x + dx / d * st, ny = a.y + dy / d * st;
+  const ok = (x, y) => { const X = Math.floor(x), Y = Math.floor(y); if (X < 1 || Y < 1 || X >= N - 1 || Y >= N - 1) return false; const v = G.blk[Y * N + X]; return v === 0 || v === 4 || v === 5 || v === 7; };
+  a.f = Math.atan2(dy, dx); a.mv = 1;
+  if (ok(nx, ny)) { a.x = nx; a.y = ny; return false; }
+  if (ok(nx, a.y)) { a.x = nx; return false; } if (ok(a.x, ny)) { a.y = ny; return false; }
+  return true;
+}
+// a deer is shot or speared: it becomes 250 food lying on the ground
+function killAnimal(a, by) {
+  if (a.t === 'deer') {
+    const X = Math.floor(a.x), Y = Math.floor(a.y);
+    if (G.blk[Y * N + X] === 0) { const id = G.res.length; G.res.push({ id, t: 'meat', x: X, y: Y, a: RT.meat.amt, v: a.id }); G.blk[Y * N + X] = 2; G.resAt[Y * N + X] = id; G.resChanged.add(id); a.rid = id; a.st = 'dead'; a.x = X + 0.5; a.y = Y + 0.5; a.hp = 0; return id; }
+  }
+  a.st = 'gone'; a.hp = 0; return -1;
+}
+function aniTick(dt) {
+  if (!G.ani) return;
+  for (const a of G.ani) {
+    a.mv = 0;
+    if (a.st === 'dead') { const r = G.res[a.rid]; if (!r || r.a <= 0) a.st = 'gone'; continue; }
+    if (a.st === 'gone') continue;
+    const D = ANIMALS[a.t];
+    // units fight back: soldiers, towers and town centres strike an animal in reach; workers only one that bites them
+    if (a.t === 'wolf') {
+      nearUnits(a.x, a.y, 7, u => { if (u.k !== 1 || u.hp <= 0 || UT[u.t].air) return; const d = UT[u.t], r = Math.max(1.4, d.rng || 0); if (dist(u.x, u.y, a.x, a.y) > r) return; if (d.role === 'wrk' && a.tgt !== u.id) return; a.hp -= (d.atk || 2) / (d.cd || 1) * dt; if (d.role !== 'wrk' && u.st === 'idle') faceTo(u, a.x, a.y); });
+      for (const b of G.ents) if (b.k === 2 && b.done && BT[b.t].atk && dist(b.x + b.s / 2, b.y + b.s / 2, a.x, a.y) < (BT[b.t].rng || 6) + b.s / 2) a.hp -= (BT[b.t].atk || 5) * 0.6 * dt;
+      if (a.hp <= 0) { killAnimal(a); continue; }
+    }
+    if (a.t === 'deer') {
+      // run from anyone close, then graze again
+      let th = null; nearUnits(a.x, a.y, 4, u => { if (u.k === 1 && u.hp > 0 && dist(u.x, u.y, a.x, a.y) < 2.3) th = u; });
+      for (const w of G.ani) if (w.t === 'wolf' && w.st !== 'gone' && w.st !== 'dead' && dist(w.x, w.y, a.x, a.y) < 4) th = w;
+      if (th && a.st !== 'caught') { a.st = 'flee'; a.ft = 2.5; const dx = a.x - th.x, dy = a.y - th.y, d = Math.hypot(dx, dy) || 1; a.tx = a.x + dx / d * 4; a.ty = a.y + dy / d * 4; }
+      if (a.st === 'flee') { a.ft -= dt; if (aniWalk(a, a.tx, a.ty, D.run, dt) || a.ft <= 0) { a.st = 'idle'; a.hx = a.x; a.hy = a.y; } continue; }
+    }
+    if (a.t === 'wolf') {
+      let t = a.tgt != null ? G.m.get(a.tgt) : null;
+      if (t && (t.hp <= 0 || dist(t.x, t.y, a.x, a.y) > 9)) { t = null; a.tgt = null; }
+      if (a.hp < D.hp * 0.3) { t = null; a.tgt = null; } // hurt: give up
+      if (!t && (a.look = (a.look || 0) - dt) <= 0) {
+        a.look = 1;
+        // a worker with no soldier of its own nearby
+        let best = null, bd = 6;
+        nearUnits(a.x, a.y, 6, u => {
+          if (u.k !== 1 || u.hp <= 0 || UT[u.t].role !== 'wrk' || UT[u.t].naval) return;
+          const d = dist(u.x, u.y, a.x, a.y); if (d >= bd) return;
+          let guarded = false; nearUnits(u.x, u.y, 6, s => { if (!guarded && s.k === 1 && allied(s.o, u.o) && UT[s.t].role !== 'wrk' && !UT[s.t].naval && dist(s.x, s.y, u.x, u.y) < 6) guarded = true; });
+          if (!guarded && !G.ents.some(b => b.k === 2 && b.done && BT[b.t].atk && allied(b.o, u.o) && dist(b.x + b.s / 2, b.y + b.s / 2, u.x, u.y) < (BT[b.t].rng || 6))) { best = u; bd = d; }
+        });
+        if (best) { a.tgt = best.id; t = best; }
+      }
+      if (t) {
+        a.st = 'hunt';
+        // the victim's side: idle soldiers close by come and go after the wolf
+        if ((a.call = (a.call || 0) - dt) <= 0) { a.call = 1; nearUnits(a.x, a.y, 8, s => { if (s.k === 1 && s.hp > 0 && allied(s.o, t.o) && UT[s.t].role !== 'wrk' && UT[s.t].role !== 'spy' && !UT[s.t].naval && !UT[s.t].air && UT[s.t].atk > 0 && (s.st === 'idle' || s.st === 'move' && s.amove) && dist(s.x, s.y, a.x, a.y) < 8) { s.st = 'hunt'; s.aid = a.id; s.path = null; s.repath = 0; } }); }
+        if (dist(t.x, t.y, a.x, a.y) > 0.6) aniWalk(a, t.x, t.y, D.run, dt);
+        else { a.f = Math.atan2(t.y - a.y, t.x - a.x); a.bt = (a.bt || 0) - dt; if (a.bt <= 0) { a.bt = 1; damage(null, t, D.bite, 'wolf'); if (t.o === R_PID() && typeof UI !== 'undefined' && UI.onWolf) UI.onWolf(t); } }
+        continue;
+      }
+    }
+    // wander around home, rest now and then
+    a.st = 'idle';
+    if ((a.wt -= dt) > 0) continue;
+    if (a.tx == null || aniWalk(a, a.tx, a.ty, D.spd, dt)) {
+      a.wt = 1 + Math.random() * 4; const r = a.t === 'wolf' ? 6 : 4;
+      a.tx = clamp(a.hx + (Math.random() - 0.5) * r * 2, 2, N - 3); a.ty = clamp(a.hy + (Math.random() - 0.5) * r * 2, 2, N - 3);
+    }
+  }
+  if (G.ani.length > 40 && G.ani.some(a => a.st === 'gone')) G.ani = G.ani.filter(a => a.st !== 'gone');
+}
+function R_PID() { return typeof R !== 'undefined' ? R.pid : -1; }
 // ---- entities ----
 function addUnit(t, o, x, y) {
   const d = UT[t];
@@ -534,9 +636,14 @@ function exec(pid, c) {
       break;
     }
     case 'sn': { for (const u of own(pid, c.u, e => e.k === 1)) u.hold = !!c.v; break; }
+    case 'burn': {
+      const b = G.m.get(c.b); if (!b || b.k !== 2 || b.t !== 'store' || !b.done || allied(b.o, pid) || b.o < 0) return;
+      for (const u of own(pid, c.u, e => e.k === 1 && UT[e.t].role === 'spy')) { u.st = 'burn'; u.tgt = b.id; u.bT = 0; u.path = null; u.repath = 0; u.ex = null; u.pat = null; }
+      break;
+    }
     case 'at': {
-      const t = G.m.get(c.t); if (!t || allied(t.o, pid)) return;
-      for (const u of own(pid, c.u, e => e.k === 1)) { (setAttack(u, t), u.manual = true); u.amove = false; }
+      const t = G.m.get(c.t); if (!t || allied(t.o, pid) || spyHidden(t, pid)) return;
+      for (const u of own(pid, c.u, e => e.k === 1 && UT[e.t].role !== 'spy')) { (setAttack(u, t), u.manual = true); u.amove = false; }
       break;
     }
     case 'ga': {
@@ -622,7 +729,7 @@ function exec(pid, c) {
     case 'bd': {
       const d = BT[c.t]; if (!d || !d.cost || !num(c.x) || !num(c.y)) return;
       const ws = own(pid, c.u, e => e.k === 1 && UT[e.t].role === 'wrk');
-      if (!ws.length || (d.ep || 0) > p.e) return;
+      if (!ws.length || (d.ep || 0) > p.e || (d.after && !hasBuilt(pid, d.after))) return;
       if (c.t === 'tower' && towerFull(pid)) return;
       let x = Math.round(c.x), y = Math.round(c.y), bt = c.t;
       if (d.bridge) { const bb = bridgeOK(bt, x, y) ? { t: bt, x, y } : bridgeAt(x, y); if (!bb) return; bt = bb.t; x = bb.x; y = bb.y; }
@@ -657,6 +764,7 @@ function exec(pid, c) {
       const key = c.t === 'wrk' ? 'wrk' + p.e : bestUnit(c.t, p.e);
       if (c.t === 'hro' && (G.ents.some(e => e.k === 1 && e.o === pid && UT[e.t].hero) || G.ents.some(e => e.k === 2 && e.o === pid && e.q.some(k => k.startsWith('hro'))))) return;
       if (!key || b.q.length >= 6) return;
+      if (c.t === 'spy' && spyCount(pid) >= 2) return; // two spies at a time
       if (!pay(p, UT[key].cost, UT[key].role === 'wrk' || UT[key].role === 'fsh' ? 'eco' : 'army')) return;
       b.q.push(key); if (b.q.length === 1) b.qt = UT[key].time;
       break;
@@ -692,6 +800,14 @@ function exec(pid, c) {
       const l = p.tech[c.k] || 0; if (l >= techMax(p, c.k)) return;
       if (!pay(p, T.cost(l), 'tech')) return;
       b.rsT = T.time * (p.ppl === 5 ? 0.7 : 1); b.rsK = c.k; b.rsD = b.rsT;
+      break;
+    }
+    case 'hunt': {
+      const a = (G.ani || []).find(z => z.id === c.d); if (!a || a.st === 'gone') return;
+      for (const u of own(pid, c.u, e => e.k === 1 && !UT[e.t].naval && !UT[e.t].air)) {
+        if (a.st === 'dead') { if (UT[u.t].role === 'wrk') startGather(u, a.rid, null); continue; }
+        u.st = 'hunt'; u.aid = a.id; u.path = null; u.repath = 0; u.tgt = null;
+      }
       break;
     }
     case 'gin': { // settle up to 5 nearby idle workers into a farm or storehouse
@@ -1022,7 +1138,7 @@ function canHit(a, t) {
 function findEnemy(e, x, y, r) {
   let best = null, bd = r;
   nearUnits(x, y, r, u => {
-    if (allied(u.o, e.o) || u.hp <= 0 || !canHit(e, u)) return;
+    if (allied(u.o, e.o) || u.hp <= 0 || !canHit(e, u) || spyHidden(u, e.o)) return;
     const d = dist(x, y, u.x, u.y); if (d < bd) { bd = d; best = u; }
   });
   if (best) return best;
@@ -1047,7 +1163,7 @@ function damage(src, t, amt, srcRole) {
   if (src) t.lastAtk = src;
   if (t.k === 1 && t.hp > 0 && src && G.m.get(src)) {
     const role = UT[t.t].role;
-    if (t.st === 'idle' && role !== 'wrk') setAttack(t, G.m.get(src));
+    if (t.st === 'idle' && role !== 'wrk' && role !== 'spy') setAttack(t, G.m.get(src));
   }
   if (t.o >= 0 && src && G.m.get(src) && !allied(G.m.get(src).o, t.o)) addAlert(t);
   if (t.k === 2 && t.o >= 0) G.players[t.o].underAttack = G.t;
@@ -1100,6 +1216,8 @@ function step(dt) {
   G.t += dt;
   buildHash();
   seasonTick();
+  aniTick(dt);
+  spyTick(dt);
   for (let i = G.ents.length - 1; i >= 0; i--) {
     const e = G.ents[i]; if (!e || e.hp <= 0) continue;
     if (e.k === 1) { NAV = !!UT[e.t].naval; AIR = !!UT[e.t].air; PO = e.o; updUnit(e, dt); NAV = false; AIR = false; PO = -9; if (UT[e.t].role === 'wrk' || UT[e.t].role === 'fsh') { NAV = !!UT[e.t].naval; idleCheck(e, dt); NAV = false; } } else updBuilding(e, dt);
@@ -1197,7 +1315,7 @@ function updUnit(u, dt) {
       if (u.scan <= 0) {
         u.scan = 0.5;
         if (d.heal) { const w = woundedNear(u, d.sight); if (w) { u.st = 'heal'; u.tgt = w.id; u.path = null; } else resumeOrder(u); }
-        else if (d.power) resumeOrder(u);
+        else if (d.power || d.role === 'spy') resumeOrder(u);
         else if (d.role !== 'wrk') {
           const en = findEnemy(u, u.x, u.y, u.hold ? d.rng + 0.5 : d.sight + (u.guard ? 2 : 0));
           if (en) { setAttack(u, en); u.manual = false; u.home = u.guard ? u.guard.slice() : [u.x, u.y]; }
@@ -1263,6 +1381,18 @@ function updUnit(u, dt) {
       break;
     }
     case 'gather': updGather(u, d, p, dt); break;
+    case 'hunt': { // go after a deer; once caught, a worker gathers its meat
+      const a = (G.ani || []).find(z => z.id === u.aid);
+      if (!a || a.st === 'gone') { u.st = 'idle'; break; }
+      if (a.st === 'dead') { if (UT[u.t].role === 'wrk' && G.res[a.rid] && G.res[a.rid].a > 0) startGather(u, a.rid, null); else u.st = 'idle'; break; }
+      // hunters throw spears or shoot: they strike from a little way off, before the deer bolts
+      const reach = Math.max(2.8, (d.rng || 0) * 0.8), dd = dist(u.x, u.y, a.x, a.y);
+      if (dd <= reach) { faceTo(u, a.x, a.y); u.anim = 2; a.hp -= Math.max(15, (d.atk || 3) / (d.cd || 1) * 2) * dt; if (a.hp <= 0) killAnimal(a, u); break; }
+      u.repath = (u.repath || 0) - dt;
+      if (!u.path || !u.path.length || u.repath <= 0) { u.repath = 1; u.path = findPath(u.x, u.y, { x: Math.floor(a.x), y: Math.floor(a.y), w: 1, h: 1 }); }
+      const ox = u.x, oy = u.y; followPath(u, dt, d.spd); checkStuck(u, ox, oy, dt, () => { u.path = null; });
+      break;
+    }
     case 'cast': {
       if (dist(u.x, u.y, u.cx, u.cy) > d.rng) { u.repath = (u.repath || 0) - dt; if (!u.path || !u.path.length || u.repath <= 0) { u.repath = 1; u.path = findPath(u.x, u.y, { x: Math.floor(u.cx), y: Math.floor(u.cy), w: 1, h: 1 }); } followPath(u, dt, d.spd); break; }
       faceTo(u, u.cx, u.cy); u.anim = 2; u.cvT = (u.cvT || 0) + dt;
@@ -1312,6 +1442,20 @@ function updUnit(u, dt) {
       checkStuck(u, ox, oy, dt, () => { u.path = null; u.repath = 0; });
       break;
     }
+    case 'burn': {
+      const b = G.m.get(u.tgt);
+      if (!b || b.hp <= 0 || allied(b.o, u.o)) { u.st = 'idle'; u.bT = 0; break; }
+      if (edgeDist(u.x, u.y, b) < 0.9) {
+        u.path = null; faceTo(u, b.x + b.s / 2, b.y + b.s / 2); u.anim = 3;
+        u.bT = (u.bT || 0) + dt;
+        if (u.bT >= SPY_BURN_T) { b.fire = Math.max(b.fire || 0, FIRE_T); u.bT = 0; u.st = 'idle'; u.revT = 12; if (b.o >= 0) addAlert(b); if (typeof UI !== 'undefined' && UI.onFire) UI.onFire(b); }
+      } else {
+        u.repath -= dt;
+        if (!u.path || !u.path.length || u.repath <= 0) { u.repath = 2; u.path = findPath(u.x, u.y, { x: b.x, y: b.y, w: b.bw || b.s, h: b.bh || b.s }); if (!u.path) { u.st = 'idle'; break; } }
+        followPath(u, dt, d.spd);
+      }
+      break;
+    }
     case 'build': {
       const b = G.m.get(u.bid);
       if (!b || b.hp <= 0 || (b.done && b.hp >= BT[b.t].hp)) {
@@ -1331,6 +1475,7 @@ function updUnit(u, dt) {
           if (b.prog >= 1) { b.done = true; if (G.players[b.o] && G.players[b.o].stats) G.players[b.o].stats.built++; if (b.tiles) bridgeOpen(b); if (b.t === 'gate') gateOpen(b); updatePop(); FX.built(b); if (typeof UI !== 'undefined') UI.onBuilt(b); }
         } else {
           b.hp = Math.min(bd.hp, b.hp + bd.hp * dt / bd.time * 0.5);   // repair
+          if (b.fire > 0) b.fire = Math.max(0, b.fire - dt * 3); // workers at a burning building put the fire out
         }
       } else {
         u.repath -= dt;
@@ -1643,7 +1788,7 @@ function updBuilding(b, dt) {
       if (ft && ft.hp > 0 && (ft.k === 2 ? edgeDist(cx, cy, ft) + b.s / 2 : dist(cx, cy, ft.x, ft.y)) <= rng) best = ft;
       else {
         if (b.ftgt != null && (!ft || ft.hp <= 0)) b.ftgt = null;
-        nearUnits(cx, cy, bd, u => { if (!allied(u.o, b.o)) { const dd = dist(cx, cy, u.x, u.y); if (dd < bd) { bd = dd; best = u; } } });
+        nearUnits(cx, cy, bd, u => { if (!allied(u.o, b.o) && !spyHidden(u, b.o)) { const dd = dist(cx, cy, u.x, u.y); if (dd < bd) { bd = dd; best = u; } } });
         if (!best) for (const e2 of G.ents) { // no soldiers near: shoot enemy buildings in range
           if (e2.k !== 2 || allied(e2.o, b.o) || e2.o < 0 || e2.hp <= 0) continue;
           const dd = edgeDist(cx, cy, e2) + b.s / 2; if (dd < bd) { bd = dd; best = e2; }

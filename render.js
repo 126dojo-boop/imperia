@@ -263,6 +263,7 @@ const R = {
   seenAt(x, y) { if (this.pid < 0) return true; const tx = Math.floor(x), ty = Math.floor(y); return tx >= 0 && ty >= 0 && tx < N && ty < N && this.seen[ty * N + tx] > 0; },
   entVisible(e) {
     if (this.pid < 0 || allied(e.o, this.pid)) return true;
+    if (e.k === 1 && UT[e.t] && UT[e.t].role === 'spy' && !(e.rev || spyNear(e))) return false; // a spy shows only near our towers, forts and town centres
     if (e.k === 2) { for (let y = e.y; y < e.y + e.s; y++) for (let x = e.x; x < e.x + e.s; x++) if (this.seenAt(x, y)) return true; return false; }
     return this.visible(e.x, e.y);
   },
@@ -351,8 +352,10 @@ const R = {
       const [ix, iy] = this.iso(p.x, p.y); if (!inView(ix, iy, 60)) continue;
       list.push({ d: p.x + p.y + 0.8, fx: p, ix, iy });
     }
+    if (!this.use3d) for (const a of G.ani || []) { if (a.st === 'gone' || !this.visible(a.x, a.y)) continue; const [ix, iy] = this.iso(a.x, a.y); if (inView(ix, iy, 40)) list.push({ d: a.x + a.y, a, ix, iy }); }
     list.sort((a, b) => a.d - b.d);
     for (const o of list) {
+      if (o.a) { this.drawAnimal(c, o.a, o.ix, o.iy); continue; }
       if (this.use3d && (o.r || o.p)) continue; // drawn by the 3D view
       if (o.e) this.drawEnt(c, o.e, o.ix, o.iy, this.use3d); // in 3D only the sounds, sparks, smoke and badges
       else if (o.r) this.drawRes(c, o.r, o.ix, o.iy);
@@ -473,11 +476,11 @@ const R = {
         c.strokeStyle = gn >= 15 ? '#ffcf5a' : gn >= 5 ? '#c99b3c' : 'rgba(201,155,60,0.6)'; c.lineWidth = 1; c.stroke();
         c.fillStyle = '#f3e6c4'; c.font = '600 10px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(txt, ix, by);
       }
-      if (e.done && e.hp < BT[e.t].hp * 0.5) {
-        const n = e.hp < BT[e.t].hp * 0.25 ? 3 : 1;
+      if (e.done && (e.hp < BT[e.t].hp * 0.5 || e.fire > 0)) {
+        const burn = e.fire > 0, n = burn ? 7 : e.hp < BT[e.t].hp * 0.25 ? 3 : 1;
         for (let i = 0; i < n; i++) {
-          const fx = ix + Math.sin(e.id * 7 + i * 3) * e.s * 12, fy = iy - 14 - i * 6;
-          const fl = 4 + Math.sin(this.time * 12 + i + e.id) * 1.5;
+          const fx = ix + Math.sin(e.id * 7 + i * 3) * e.s * (burn ? 16 : 12), fy = iy - 14 - (burn ? (i % 3) * 9 + Math.cos(i * 2.1) * 6 : i * 6);
+          const fl = (burn ? 7 : 4) + Math.sin(this.time * 12 + i + e.id) * (burn ? 2.5 : 1.5);
           c.fillStyle = 'rgba(255,140,30,0.85)'; c.beginPath(); c.ellipse(fx, fy, fl * 0.6, fl, 0, 0, Math.PI * 2); c.fill();
           c.fillStyle = 'rgba(255,230,120,0.9)'; c.beginPath(); c.ellipse(fx, fy + 1, fl * 0.3, fl * 0.5, 0, 0, Math.PI * 2); c.fill();
           if (Math.random() < 0.05) FX.add({ k: 'smoke', x: e.x + e.s / 2 + (Math.random() - 0.5), y: e.y + e.s / 2, h: 20, t: 0, d: 2 });
@@ -516,7 +519,27 @@ const R = {
       }
     }
   },
+  // a deer or a wolf seen from the side, legs moving while it runs; a hunted deer lies on the ground
+  drawAnimal(c, a, ix, iy) {
+    const deer = a.t === 'deer', dead = a.st === 'dead', dir = Math.cos(a.f) - Math.sin(a.f) >= 0 ? 1 : -1;
+    const body = deer ? '#8a5a32' : '#6d6a66', belly = deer ? '#d9b98c' : '#a9a39a', L = deer ? 9 : 7, H = deer ? 7 : 5;
+    c.save(); c.translate(ix, iy); c.scale(dir, 1);
+    c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.ellipse(0, 1, 9, 3.5, 0, 0, Math.PI * 2); c.fill();
+    if (dead) { c.fillStyle = body; c.beginPath(); c.ellipse(0, -3, 9, 4, 0.1, 0, Math.PI * 2); c.fill(); c.fillStyle = '#7a1c14'; c.beginPath(); c.ellipse(2, -2, 2.5, 1.2, 0, 0, Math.PI * 2); c.fill(); c.restore(); return; }
+    const sw = a.mv ? Math.sin(this.time * (a.st === 'flee' || a.st === 'hunt' ? 18 : 9) + a.id) * 3 : 0;
+    c.strokeStyle = body; c.lineWidth = 1.6;
+    for (const [x, ph] of [[-L * 0.55, 1], [-L * 0.35, -1], [L * 0.4, -1], [L * 0.6, 1]]) { c.beginPath(); c.moveTo(x, -H); c.lineTo(x + sw * ph * 0.6, 0); c.stroke(); }
+    c.fillStyle = body; c.beginPath(); c.ellipse(0, -H - 2, L * 0.75, 3.2, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = belly; c.beginPath(); c.ellipse(0, -H - 0.8, L * 0.5, 1.3, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = body; c.beginPath(); c.moveTo(L * 0.5, -H - 3); c.lineTo(L * 0.85, deer ? -H - 9 : -H - 5); c.lineTo(L * 0.95, deer ? -H - 8 : -H - 3); c.closePath(); c.fill();
+    c.beginPath(); c.ellipse(L * 0.95, deer ? -H - 9 : -H - 4, deer ? 2.4 : 2.6, 1.6, -0.3, 0, Math.PI * 2); c.fill();
+    if (deer) { c.strokeStyle = '#d8c8a0'; c.lineWidth = 1; c.beginPath(); c.moveTo(L * 0.9, -H - 10); c.lineTo(L * 0.75, -H - 15); c.moveTo(L * 0.8, -H - 13); c.lineTo(L * 0.6, -H - 14); c.moveTo(L * 1.0, -H - 10); c.lineTo(L * 1.1, -H - 15); c.stroke(); c.fillStyle = '#f2ead8'; c.beginPath(); c.arc(-L * 0.75, -H - 2.5, 1.2, 0, Math.PI * 2); c.fill(); }
+    else { c.strokeStyle = body; c.lineWidth = 2; c.beginPath(); c.moveTo(-L * 0.7, -H - 2); c.quadraticCurveTo(-L * 1.1, -H - 1, -L * 1.2, -H + 1); c.stroke(); c.fillStyle = body; c.beginPath(); c.moveTo(L * 0.85, -H - 5); c.lineTo(L * 0.8, -H - 8); c.lineTo(L * 0.95, -H - 6); c.fill(); }
+    c.restore();
+    if (a.hp < ANIMALS[a.t].hp - 0.5) { const f = Math.max(0, a.hp / ANIMALS[a.t].hp); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(ix - 8, iy - 22, 16, 2.5); c.fillStyle = '#e0b04a'; c.fillRect(ix - 8, iy - 22, 16 * f, 2.5); }
+  },
   drawRes(c, r, ix, iy) {
+    if (r.t === 'meat') return; // drawn as the lying animal
     let s;
     if (r.t === 'tree') s = treeSprite(r.v);
     else if (r.t === 'berry') s = bushSprite();
