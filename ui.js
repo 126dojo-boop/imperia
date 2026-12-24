@@ -38,6 +38,38 @@ GLYPH.unload = GLYPH.ungar; GLYPH.rs_frm = GLYPH.rs_gat; GLYPH.rs_edu = GLYPH.rs
 const TKEY = { wrk: 'w', inf: 'z', pik: 'a', rng: 'x', cav: 'c', har: 'b', sie: 'v', aa: 'q', hro: 'h', prs: 'p', prp: 'o', spy: 'y', fsh: 'f', nav: 'n', sub: 'm', bsh: 'j', trn: 't', air: 'i', hel: 'u', bmb: 'k', sft: 'i', scr: 'k' };
 GLYPH.rs_uin = GLYPH.rs_ucv = GLYPH.rs_unv = GLYPH.rs_uar = GLYPH.rs_atk;
 GLYPH.rs_med = SV('<path d="M10 4h4v6h6v4h-6v6h-4v-6H4v-4h6z" fill="#ff6a6a"/>');
+// a picture for a chip or the selection: the icon with its empty margins (and soft shadow) cut away, the whole
+// building or unit fitted into a square. It is made once per picture; until then the plain icon shows.
+const FRAMED = new Map();
+function framedIcon(kind, key, ci) {
+  const src = iconURL(kind, key, ci, 1);
+  const f = FRAMED.get(src);
+  if (f) return f === 1 ? src : f;
+  if (FRAMED.size > 240) FRAMED.clear();
+  FRAMED.set(src, 1);
+  try {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth, h = img.naturalHeight; if (!w || !h) return;
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+        const d = x.getImageData(0, 0, w, h).data;
+        const box = th => { let x0 = w, y0 = h, x1 = -1, y1 = -1; for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) if (d[(y * w + xx) * 4 + 3] >= th) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (y < y0) y0 = y; if (y > y1) y1 = y; } return x1 < 0 ? null : [x0, y0, x1 + 1, y1 + 1]; };
+        const b = box(120) || box(8); if (!b) { FRAMED.set(src, src); return; }
+        const bw = b[2] - b[0], bh = b[3] - b[1], S = 132, m = 6, sc = Math.min((S - 2 * m) / bw, (S - 2 * m) / bh);
+        const o = document.createElement('canvas'); o.width = S; o.height = S;
+        const ox = o.getContext('2d'); ox.imageSmoothingQuality = 'high';
+        ox.drawImage(c, b[0], b[1], bw, bh, (S - bw * sc) / 2, (S - bh * sc) / 2, bw * sc, bh * sc);
+        FRAMED.set(src, o.toDataURL());
+        // one redraw for a batch of pictures (opening the build menu makes many at once)
+        clearTimeout(framedIcon.t); framedIcon.t = setTimeout(() => { UI.cgH = UI.cgHR = null; UI.sig = ''; if (G && MODE !== 'demo') { UI.drawGroups(); UI.render(); } }, 60);
+      } catch (e) { FRAMED.set(src, src); }
+    };
+    img.src = src;
+  } catch (e) { FRAMED.set(src, src); }
+  return src;
+}
 const UI = {
   sel: [], selSet: new Set(), place: null, amove: false, fm: 0, order: null, inspect: null, sig: '', alertT: -99, over: false,
 
@@ -47,7 +79,8 @@ const UI = {
   myUnits() { return this.sel.map(id => G.m.get(id)).filter(e => e && e.k === 1 && e.o === R.pid); },
   myWorkers() { return this.myUnits().filter(u => UT[u.t].role === 'wrk'); },
   issue(c) {
-    SND.play(c.a === 'mv' || c.a === 'at' || c.a === 'ga' || c.a === 'gf' || c.a === 'hb' ? 'order' : 'click');
+    // the unit answers in its own voice; a short tick when it stays quiet
+    if (!SND.ack(c)) SND.play(c.a === 'mv' || c.a === 'at' || c.a === 'ga' || c.a === 'gf' || c.a === 'hb' ? 'order' : 'click');
     if (MODE === 'guest') NET.send(c); else exec(R.pid, c);
   },
   toast(text, kind) {
@@ -90,7 +123,7 @@ const UI = {
     if (o === R.pid) this.toast('საოცრების შენება დაიწყო. მეტოქეებს ეს ეცნობათ');
     else { this.toast(G.players[o].name + '-მა საოცრების შენება დაიწყო!', 'alert'); SND.play('epoch'); }
   },
-  onTrained(u) { if (MODE !== 'demo' && u.o === R.pid) SND.play('trained'); },
+  onTrained(u) { if (MODE !== 'demo' && u.o === R.pid) SND.trained(u); },
   // what keeps a person out of the room, in plain words
   netWarn(k) {
     const el = $('lobbyWarn'); if (!el) return;
@@ -156,7 +189,11 @@ const UI = {
     for (const r of RES) $('r_' + r).textContent = Math.floor(p.res[r]);
     $('r_pop').textContent = p.pop + '/' + p.cap;
     $('r_pop').parentElement.classList.toggle('warn', p.pop >= p.cap);
-    $('epochName').textContent = EPOCHS[p.e].n + ((G.sea || G.dn) ? ' · ' + (G.sea ? SEASONS[seasonOf(G.t)] : '') + (G.dn ? (daylight(G.t) < 0.5 ? ' ☾' : ' ☀') : '') : '');
+    $('epochName').textContent = EPOCHS[p.e].n;
+    { const st = $('seaTag'), dt = $('dnTag');
+      if (st) { st.hidden = !G.sea; if (G.sea) { const sn = seasonOf(G.t); if (st.textContent !== SEASONS[sn]) { st.textContent = SEASONS[sn]; st.className = 'tchip s' + sn; } } }
+      if (dt) { dt.hidden = !G.dn; if (G.dn) { const night = daylight(G.t) < 0.5, tx = night ? '☾ ღამე' : '☀ დღე'; if (dt.textContent !== tx) { dt.textContent = tx; dt.classList.toggle('night', night); } } } }
+    this.layoutTop();
     // a season or the ice is about to change: say so once
     if (G.sea && MODE !== 'demo') {
       const sn = seasonOf(G.t); if (this.lastSea !== sn) { if (this.lastSea != null) this.toast(SEASONS[sn] + (sn === 3 ? ': ფერმები ნაკლებს იძლევა, მალე მდინარე გაიყინება' : sn === 0 ? ': ყინული დადნა' : ''), sn === 3 ? 'big' : undefined); this.lastSea = sn; }
@@ -174,7 +211,23 @@ const UI = {
     $('bAmove').classList.toggle('on', this.amove);
     this.drawGroups();
     this.render();
+    this.moreCmds();
   },
+  // the two top bars can change height (a phone held upright, big numbers): what sits under them follows
+  layoutTop() {
+    const a = $('top'), b = $('resBar'), hud = $('hud'); if (!a || !b || !hud || hud.hidden) return;
+    for (let k = 0; k < 2; k++) {
+      const t1 = Math.round(a.getBoundingClientRect().bottom), t2 = Math.round(b.getBoundingClientRect().bottom);
+      if (!(t1 > 0) || !(t2 > 0)) return;
+      // the right column starts under the first bar, or under both when the resources bar reaches that far (a narrow screen)
+      const tr = b.getBoundingClientRect().right > innerWidth - 90 ? Math.max(t1, t2) : t1;
+      if (t1 === this.top1 && t2 === this.top2 && tr === this.topR) return;
+      this.top1 = t1; this.top2 = t2; this.topR = tr;
+      const st = document.documentElement.style; st.setProperty('--top1', t1 + 'px'); st.setProperty('--top2', Math.max(t1, t2) + 'px'); st.setProperty('--topR', tr + 'px');
+    }
+  },
+  // the row of buttons scrolls sideways when it is longer than the panel: fade its end so that shows
+  moreCmds() { const c = $('cmds'); if (c) c.classList.toggle('more', c.scrollWidth - c.scrollLeft - c.clientWidth > 4); },
   render() {
     if (!G || MODE === 'demo') return;
     const p = G.players[R.pid];
@@ -185,8 +238,9 @@ const UI = {
     this.updateBars(ents, p);
   },
   btn(act, icon, label, sub, ok, extra, key) {
-    const glyph = icon ? `<img src="${icon}" alt="">` : (GLYPH[act] || `<span>${esc(label)}</span>`);
-    return `<button class="cmd${ok === false ? ' no' : ''}" data-act="${act}" data-tip="${esc(label)}" data-sub="${esc(sub || '')}" aria-label="${esc(label)}" ${key ? `data-key="${key}"` : ''} ${extra || ''}>${glyph}${key ? `<kbd>${key.toUpperCase()}</kbd>` : ''}</button>`;
+    const txt = !icon && !GLYPH[act];
+    const glyph = icon ? `<img src="${icon}" alt="" draggable="false">` : (GLYPH[act] || `<span>${esc(label)}</span>`);
+    return `<button class="cmd${txt ? ' txt' : ''}${ok === false ? ' no' : ''}" data-act="${act}" data-tip="${esc(label)}" data-sub="${esc(sub || '')}" aria-label="${esc(label)}" ${key ? `data-key="${key}"` : ''} ${extra || ''}>${glyph}${key ? `<kbd>${key.toUpperCase()}</kbd>` : ''}</button>`;
   },
   build(ents, p) {
     const info = $('selInfo'), cmds = $('cmds');
@@ -200,7 +254,8 @@ const UI = {
         ch = this.btn('placeOk', null, pl.start ? 'კედლის აშენება' : 'დასაწყისი აქ', pl.start ? wi.cost + ' ქვა' : costStr(BT.wall.cost) + ' ერთი ნაწილი') + this.btn('placeNo', null, 'დასრულება', 'არჩევანი ქრება, დადებულები შენდება');
       } else {
         ih = `<div class="s1"><div><b>${esc(BT[pl.t].n)}</b><small>შეეხე რუკას, მერე დაადასტურე. რამდენიც გინდა, იმდენი დადე, ✕ ამთავრებს</small></div></div>`;
-        ch = this.btn('placeOk', null, 'აშენება', costStr(BT[pl.t].cost)) + this.btn('placeNo', null, 'დასრულება', 'არჩევანი ქრება, დადებულები შენდება');
+        const bs = BT[pl.t].bridge ? bridgeSpot(pl.t, pl.x, pl.y) : null;
+        ch = this.btn('placeOk', null, 'აშენება', bs ? costStr(bridgeCost(bs.n)) + ` · ${bs.n} უჯრა` : costStr(BT[pl.t].cost)) + this.btn('placeNo', null, 'დასრულება', 'არჩევანი ქრება, დადებულები შენდება');
       }
     } else if (this.inspect) {
       const r = this.inspect;
@@ -210,11 +265,11 @@ const UI = {
       const mine = e.o === R.pid;
       if (ents.length === 1) {
         const name = e.k === 1 ? UT[e.t].n : BT[e.t].n;
-        ih = `<div class="s1"><img src="${iconURL(e.k === 1 ? 'u' : 'b', e.t, G.players[e.o].col)}" alt=""><div><b style="${mine ? '' : 'color:' + COLORS[G.players[e.o].col].l}">${esc(name)}</b><i class="hp"><i id="selHp"></i></i><small id="selStat"></small></div></div>`;
+        ih = `<div class="s1"><img src="${framedIcon(e.k === 1 ? 'u' : 'b', e.t, G.players[e.o].col)}" alt="" draggable="false"><div><b${name.length > 22 ? ' class="long2"' : name.length > 15 ? ' class="long"' : ''} style="${mine ? '' : 'color:' + COLORS[G.players[e.o].col].l}">${esc(name)}</b><i class="hp"><i id="selHp"></i></i><small id="selStat"></small></div></div>`;
       } else {
         const groups = {};
         for (const u of ents) (groups[u.t] = groups[u.t] || []).push(u.id);
-        ih = '<div class="groups">' + Object.keys(groups).map(t => `<button class="grp" data-act="grp" data-t="${t}" aria-label="${esc((UT[t] || BT[t]).n)}"><img src="${iconURL(UT[t] ? 'u' : 'b', t, ci)}" alt=""><b>${groups[t].length}</b></button>`).join('') + '</div>';
+        ih = '<div class="groups">' + Object.keys(groups).map(t => `<button class="grp" data-act="grp" data-t="${t}" aria-label="${esc((UT[t] || BT[t]).n)}"><img src="${framedIcon(UT[t] ? 'u' : 'b', t, ci)}" alt="" draggable="false"><b>${groups[t].length}</b></button>`).join('') + '</div>';
       }
       if (mine) {
         const units = ents.filter(x => x.k === 1);
@@ -225,7 +280,7 @@ const UI = {
             for (const t of ['house', 'farm', 'store', 'bar', 'fac', 'tower', 'wall', 'market', 'temple', 'univ', 'hosp', 'fort', 'spyh', 'dock', 'bridge', 'airport', 'spaceport', 'wonder']) {
               const d = BT[t], needB = d.after && !hasBuilt(R.pid, d.after), lock = (d.ep || 0) > p.e || needB, full = t === 'tower' && towerFull(R.pid);
               const lim = t === 'tower' && G.towerMax ? ` (${towerCount(R.pid)}/${G.towerMax})` : '';
-              ch += this.btn('bld', iconURL('b', t, ci), d.n + lim, lock ? 'საჭიროა: ' + (needB ? BT[d.after].n : EPOCHS[d.ep].n) : full ? 'კოშკების ლიმიტი ამოიწურა' : costStr(d.cost), !lock && !full && canPay(p, d.cost), `data-t="${t}"`, keys[t]);
+              ch += this.btn('bld', framedIcon('b', t, ci), d.n + lim, lock ? 'საჭიროა: ' + (needB ? BT[d.after].n : EPOCHS[d.ep].n) : full ? 'კოშკების ლიმიტი ამოიწურა' : costStr(d.cost), !lock && !full && canPay(p, d.cost), `data-t="${t}"`, keys[t]);
             }
           }
           if (workers.length) ch += this.btn('gar', null, 'ჩასახლება', 'დააჭირე, მერე შეეხე საწყობს ან ფერმას. 5, 15 და 50 მუშაზე ბონუსია', true, '', 'g');
@@ -248,7 +303,7 @@ const UI = {
           for (const role of roles) {
             const key = role === 'wrk' ? 'wrk' + p.e : bestUnit(role, p.e); if (!key) continue;
             const n = ents.filter(b => trainRoles(b).includes(role)).length;
-            ch += this.btn('train', iconURL('u', key, ci), UT[key].n + ' ×' + n, 'თითო ყველა მონიშნულ შენობაში · ' + costStr(UT[key].cost), canPay(p, UT[key].cost), `data-r="${role}"`, TKEY[role]);
+            ch += this.btn('train', framedIcon('u', key, ci), UT[key].n + ' ×' + n, 'თითო ყველა მონიშნულ შენობაში · ' + costStr(UT[key].cost), canPay(p, UT[key].cost), `data-r="${role}"`, TKEY[role]);
           }
           if (ents.some(b => (b.gar ? b.gar.length : b.garN))) ch += this.btn('ungar', null, 'ყველადან გამოყვანა', 'ყველა მონიშნული შენობიდან', true, '', 'u');
           ch += this.btn('sgrp', null, 'ჯგუფის შენახვა', 'მონიშნულები ინახება ნომრით, ქვემოთ', true);
@@ -260,13 +315,13 @@ const UI = {
               if (!key) { const fe = UNAMES[role].findIndex(Boolean); ch += this.btn('x', null, UNAMES[role][fe], 'საჭიროა: ' + EPOCHS[fe].n, false); continue; }
               if (role === 'spy' && spyCount(R.pid) >= 2) { ch += this.btn('x', null, UT[key].n, 'ჯაშუში ერთდროულად მაქსიმუმ 2 გყავს', false); continue; }
               if (role === 'hro' && G.ents.some(x => x.k === 1 && x.o === R.pid && UT[x.t].hero)) { ch += this.btn('x', null, UT[key].n, 'გმირი ერთდროულად მხოლოდ ერთი გყავს', false); continue; }
-              ch += this.btn('train', iconURL('u', key, ci), UT[key].n, costStr(UT[key].cost), canPay(p, UT[key].cost), `data-r="${role}"`, TKEY[role]);
+              ch += this.btn('train', framedIcon('u', key, ci), UT[key].n, costStr(UT[key].cost), canPay(p, UT[key].cost), `data-r="${role}"`, TKEY[role]);
             }
             if (e.t === 'tc' && p.e < G.emax) {
               const nx = EPOCHS[p.e + 1];
-              ch += p.adv >= 0 ? this.btn('cadv', iconURL('e', p.e + 1, ci), 'გადასვლის გაუქმება', nx.n) : this.btn('adv', iconURL('e', p.e + 1, ci), nx.n, costStr(nx.cost), canPay(p, nx.cost), '', 'n');
+              ch += p.adv >= 0 ? this.btn('cadv', framedIcon('e', p.e + 1, ci), 'გადასვლის გაუქმება', nx.n) : this.btn('adv', framedIcon('e', p.e + 1, ci), nx.n, costStr(nx.cost), canPay(p, nx.cost), '', 'n');
             }
-            if (e.q.length) ch += '<span class="sep"></span>' + e.q.map((k, i) => `<button class="qi" data-act="cq" data-i="${i}" aria-label="გაუქმება"><img src="${iconURL('u', k, ci)}" alt="">${i === 0 ? '<i id="qProg"></i>' : ''}</button>`).join('');
+            if (e.q.length) ch += '<span class="sep"></span>' + e.q.map((k, i) => `<button class="qi" data-act="cq" data-i="${i}" aria-label="გაუქმება"><img src="${framedIcon('u', k, ci)}" alt="">${i === 0 ? '<i id="qProg"></i>' : ''}</button>`).join('');
           }
           if (e.done && techAt(e.t).length) {
             ch += '<span class="sep"></span>';
@@ -293,9 +348,9 @@ const UI = {
           if (e.t === 'farm' && e.done && e.o === R.pid) { const miss = 8 - (e.plots || []).length; ch += this.btn('sow', null, 'დათესვა', miss > 0 ? 'ცარიელ ნაკვეთებს ხელახლა დათესავს, თითო 10 ხე' : 'ყველა ნაკვეთი დათესილია', miss > 0 && canPay(p, { wood: 10 }), `data-b="${e.id}"`); }
           if ((e.t === 'farm' || e.t === 'tc') && e.done && gn) ch += this.btn('ungar', null, 'მუშების გამოყვანა', gn + ' მუშა გამოვა', true, '', 'u');
           if (e.t === 'store' && e.done) {
-            if (gn >= 5) ch += this.btn('train', iconURL('u', 'wrk' + p.e, ci), UT['wrk' + p.e].n, costStr(UT['wrk' + p.e].cost), canPay(p, UT['wrk' + p.e].cost), 'data-r="wrk"', 'w');
+            if (gn >= 5) ch += this.btn('train', framedIcon('u', 'wrk' + p.e, ci), UT['wrk' + p.e].n, costStr(UT['wrk' + p.e].cost), canPay(p, UT['wrk' + p.e].cost), 'data-r="wrk"', 'w');
             if (gn) ch += this.btn('ungar', null, 'მუშების გამოყვანა', gn + ' მუშა გამოვა', true, '', 'u');
-            if (e.q.length) ch += '<span class="sep"></span>' + e.q.map((k, i) => `<button class="qi" data-act="cq" data-i="${i}" aria-label="გაუქმება"><img src="${iconURL('u', k, ci)}" alt="">${i === 0 ? '<i id="qProg"></i>' : ''}</button>`).join('');
+            if (e.q.length) ch += '<span class="sep"></span>' + e.q.map((k, i) => `<button class="qi" data-act="cq" data-i="${i}" aria-label="გაუქმება"><img src="${framedIcon('u', k, ci)}" alt="">${i === 0 ? '<i id="qProg"></i>' : ''}</button>`).join('');
           }
           if (e.t === 'wall' && e.o === R.pid) { const gn = gateGroup(e, 'wall').length, gc = {}; for (const k in BT.gate.cost) gc[k] = BT.gate.cost[k] * gn; ch += this.btn('toGate', null, 'ჭიშკრად გადაქცევა', gn + ' უჯრა · ' + costStr(gc), canPay(p, gc), `data-b="${e.id}"`, 'g'); }
           if (e.t === 'gate' && e.o === R.pid) { const lk = e.lk || e.lkN; ch += this.btn('gLock', null, lk ? 'ჭიშკრის გაღება' : 'ჭიშკრის დაკეტვა', lk ? 'ახლა დაკეტილია: არავისთვის იღება' : 'ახლა იღება შენს ჯარზე, მტერზე არა', true, `data-b="${e.id}"`); ch += this.btn('toWall', null, 'კედლად დაბრუნება', 'უფასოდ', true, `data-b="${e.id}"`); }
@@ -307,6 +362,11 @@ const UI = {
     if (ih || ch) ih = `<button class="cmd desel" data-act="desel" data-tip="მონიშვნის მოხსნა" aria-label="მონიშვნის მოხსნა">${GLYPH.placeNo}</button>` + ih;
     info.innerHTML = ih; cmds.innerHTML = ch;
     $('bar').hidden = !ih && !ch;
+    $('bar').classList.toggle('placing', !!this.place);
+    // a new selection starts the row of buttons from its beginning; a price change keeps where the finger scrolled it
+    const ck = this.sel.join(',') + '|' + (this.place ? this.place.t : '') + '|' + !!this.buildMenu;
+    if (ck !== this.cmdKey) { this.cmdKey = ck; cmds.scrollLeft = 0; }
+    this.moreCmds();
   },
   updateBars(ents, p) {
     if (ents.length === 1) {
@@ -319,10 +379,11 @@ const UI = {
         else if (e.t === 'tower') { const up = TOWER_UP[e.lv || 0]; st.textContent = (e.upT > 0 ? `ვითარდება ${Math.floor((MODE === 'guest' ? e.upP || 0 : 1 - e.upT / TOWER_UP[(e.lv || 0) + 1].time) * 100)}%` : `დონე ${e.lv || 0}`) + ` · მანძილი ${Math.round(BT.tower.rng + (up ? up.rng : 0))}`; }
         else if (e.t === 'farm') { const n = farmers(e), gn = e.gar ? e.gar.length : (e.garN || 0); st.textContent = `ფერმერი ${n}/${(e.plots || []).length} · ჩასახლებული ${gn}/50` + (gn >= 50 ? ' · საკვები x2' : gn >= 15 ? ' · საკვები x1.5' : gn >= 5 ? ' · საკვები x1.25' : ''); }
         else if (e.rsT > 0) st.textContent = `კვლევა ${Math.floor((MODE === 'guest' ? e.rsP || 0 : 1 - e.rsT / e.rsD) * 100)}%`;
+        else if (e.t === 'tc' && e.resid && !(e.gar ? e.gar.length : e.garN)) st.textContent = `მცხოვრები ${e.resid} · მუშები 2-ჯერ სწრაფად · +10 ადგილი`;
         else if (e.t === 'tc' && (e.gar ? e.gar.length : e.garN)) st.textContent = `შიგნით ${e.gar ? e.gar.length : e.garN} მუშა · ისრები ძლიერდება`;
         else if (e.t === 'wonder') { const left = Math.max(0, WONDER_TIME - (e.wt || 0)); st.textContent = `გამარჯვებამდე ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`; }
         else if (e.t === 'market') st.textContent = `ფასი (100-ზე): საკვ. ${p.price.food} · ხე ${p.price.wood} · ქვა ${p.price.stone} · რკინა ${p.price.iron || 100}`;
-        else if (e.t === 'store') { const gn = e.gar ? e.gar.length : (e.garN || 0); st.textContent = `ჩასახლებული ${gn}/50` + (gn >= 15 ? ' · ბონუსი 2' : gn >= 5 ? ' · ბონუსი 1' : ''); }
+        else if (e.t === 'store') { const gn = e.gar ? e.gar.length : (e.garN || 0); st.textContent = `ჩასახლებული ${gn}/50 · ` + (gn >= 15 ? 'მიტანილი +20%, მუშებს ამზადებს' : gn >= 5 ? 'მუშებს ამზადებს; 15-ზე მიტანილი +20%' : '5-ზე მუშებს ამზადებს') + ' · 50-ზე მთავარი სახლი'; }
         else st.textContent = (e.q && e.q.length && p.pop >= p.cap && e.o === R.pid) ? 'სახლი გჭირდება' : `${Math.ceil(e.hp)}/${BT[e.t].hp}`;
       }
       const q = $('qProg');
@@ -358,7 +419,8 @@ const UI = {
           this.keepPlacing(pl); if (this.place) { this.place.start = [pl.x, pl.y]; this.sig = ''; this.render(); }
           break;
         }
-        if (!pl.ok) { this.toast('აქ აშენება არ შეიძლება'); return; }
+        if (!pl.ok) { this.toast(BT[pl.t].bridge ? 'ხიდი წყალზე ნაპირიდან ნაპირამდე უნდა გადიოდეს (40 უჯრამდე), ორივე ბოლოში თავისუფალი ხმელეთით' : 'აქ აშენება არ შეიძლება'); return; }
+        if (BT[pl.t].bridge) { const bs = bridgeSpot(pl.t, pl.x, pl.y), bc = bs && bridgeCost(bs.n); if (bc && !canPay(G.players[R.pid], bc)) { this.toast(`${bs.n} უჯრის ხიდს არ გყოფნის: ` + this.missing(G.players[R.pid], bc)); return; } }
         this.issue({ a: 'bd', u: this.myWorkers().map(u => u.id), t: pl.t, x: pl.x, y: pl.y });
         this.keepPlacing(pl); break;
       }
@@ -387,7 +449,7 @@ const UI = {
       case 'sgrp': {
         const ids = this.sel.filter(id => { const x = G.m.get(id); return x && x.o === R.pid; }); if (!ids.length) return;
         let k = null; for (let i = 1; i <= 9; i++) if (!(this.groups[i] || []).some(id => G.m.has(id))) { k = String(i); break; }
-        if (!k) { this.toast('9 ჯგუფი სავსეა. ჯგუფზე ხანგრძლივი დაჭერა ასუფთავებს'); return; }
+        if (!k) { this.toast('9 ჯგუფი სავსეა. ჯგუფის ✕ ან ხანგრძლივი დაჭერა ასუფთავებს'); return; }
         this.groups[k] = ids; this.toast('ჯგუფი ' + k + ' შენახულია'); this.drawGroups(); break;
       }
       case 'tup': { const nx = TOWER_UP[(one.lv || 0) + 1]; if (!nx) return; if (nx.ep > p.e) { this.toast('ჯერ საჭიროა ' + EPOCHS[nx.ep].n); return; } if (!canPay(p, nx.cost)) { this.toast('არ გყოფნის: ' + this.missing(p, nx.cost)); return; } this.issue({ a: 'tup', b: one.id }); if (MODE === 'guest') { pay(p, nx.cost); one.upT = 1; } this.sig = ''; break; }
@@ -456,13 +518,14 @@ const UI = {
     const now = performance.now(), lt = this.lastTap || { t: 0 };
     let hit = R.pick(sx, sy, touch);
     // a wild animal under the finger: send the selected units to hunt it (or gather a deer's meat)
-    if (!hit || !hit.e || hit.e.k !== 1) {
-      let an = null, bd = (touch ? 30 : 20) * Math.max(0.8, R.cam.z);
+    let hitD = 1e9; if (hit && hit.e && hit.e.k === 1) { const [hx, hy] = R.toScreen(hit.e.x, hit.e.y); hitD = Math.hypot(hx - sx, hy - 8 * R.cam.z - sy); }
+    if (!hit || !hit.e || hit.e.k !== 1 || hit.e.o === R.pid) {
+      let an = null, bd = Math.min(hitD, (touch ? 34 : 20) * Math.max(0.8, R.cam.z));
       for (const a of G.ani || []) { if (a.st === 'gone' || !R.visible(a.x, a.y)) continue; const [ax, ay] = R.toScreen(a.x, a.y); const d = Math.hypot(ax - sx, ay - 8 * R.cam.z - sy); if (d < bd) { bd = d; an = a; } }
       if (an) {
         const mine = this.sel.map(id => G.m.get(id)).filter(u => u && u.k === 1 && u.o === R.pid && !UT[u.t].naval && !UT[u.t].air);
         if (mine.length) { this.issue({ a: 'hunt', u: mine.map(u => u.id), d: an.id }); this.mark(an.x, an.y, an.t === 'wolf' ? '#ff5a4a' : '#ffe27a'); this.toast(an.st === 'dead' ? 'მუშები ხორცს აგროვებენ' : an.t === 'deer' ? 'ნადირობა: ირემი' : 'მგელზე თავდასხმა'); }
-        else this.toast(an.st === 'dead' ? 'ნანადირევი: ' + RT.meat.amt + ' საკვები. მონიშნე მუშები და დააჭირე' : an.t === 'deer' ? 'ირემი: მონიშნე მუშები ან ჯარი და დააჭირე, რომ ინადირონ' : 'მგელი: მარტო მუშას ესხმის თავს, ჯარის ახლოს არ მიდის');
+        else this.toast(an.st === 'dead' ? 'ნანადირევი: ' + Math.round((G.res[an.rid] || {}).a || 0) + ' საკვები. მონიშნე მუშები და დააჭირე' : an.t === 'deer' ? 'ირემი: მონიშნე მუშები ან ჯარი და დააჭირე, რომ ინადირონ' : 'მგელი: მარტო მუშას ესხმის თავს, ჯარის ახლოს არ მიდის');
         return;
       }
     }
@@ -574,7 +637,7 @@ const UI = {
   },
   // is a press on (or right next to) the building being placed?
   onGhost(sx, sy) { const p = this.place, s = BT[p.t].s, [wx, wy] = R.toWorld(sx, sy); return wx > p.x - 0.8 && wy > p.y - 0.8 && wx < p.x + s + 0.8 && wy < p.y + s + 0.8; },
-  ghostAt(sx, sy) { if (!this.place) return; const [wx, wy] = R.toWorld(sx, sy), s = BT[this.place.t].s; this.place.x = Math.round(wx - s / 2); this.place.y = Math.round(wy - s / 2); },
+  ghostAt(sx, sy) { if (!this.place) return; const [wx, wy] = R.toWorld(sx, sy), s = BT[this.place.t].s; const ox = this.place.x, oy = this.place.y; this.place.x = Math.round(wx - s / 2); this.place.y = Math.round(wy - s / 2); if (BT[this.place.t].bridge && (ox !== this.place.x || oy !== this.place.y)) { this.sig = ''; this.render(); } },
   selectSame(e) {
     const out = [];
     const same = e.k === 1 ? (u => u.k === 1 && u.t === e.t) : (e.t === 'store' || e.t === 'tc') ? (u => u.k === 2 && (u.t === 'store' || u.t === 'tc') && u.done) : (u => u.k === 2 && u.t === e.t && u.done);
@@ -620,18 +683,29 @@ const UI = {
     this.mark(wx, wy, '#fff'); this.toast('შეკრების ადგილი მონიშნულია'); return true;
   },
   // ---------- saved groups (chips above the bottom bar) ----------
+  // buildings go to the left column, troops to the right one; a mixed group with any troops in it is a troop group
+  // (its buttons are the troops' buttons too). The picture is the group's most common kind.
   drawGroups() {
-    const el = $('cgroups'); if (!el || !G) return;
-    let h = '';
+    const el = $('cgroups'), er = $('cgroupsR'); if (!el || !G) return;
+    // a finger is on a chip: do not swap the chips under it, or its tap or long press is lost
+    if (this.cgBusy && performance.now() - this.cgBusy < 2500) return;
+    let hl = '', hr = '';
+    const col = G.players[R.pid] ? G.players[R.pid].col : 0;
     for (let i = 1; i <= 9; i++) {
       const g = (this.groups[i] || []).filter(id => G.m.has(id)); this.groups[i] = g;
       if (!g.length) continue;
-      const u = G.m.get(g[0]);
-      h += `<button class="cg" data-g="${i}" aria-label="ჯგუფი ${i}"><img src="${iconURL(u.k === 1 ? 'u' : 'b', u.t, G.players[R.pid].col)}" alt=""><b>${i}</b><small>${g.length}</small></button>`;
+      const es = g.map(id => G.m.get(id)), units = es.filter(x => x.k === 1).length, pool = units ? es.filter(x => x.k === 1) : es, n = {};
+      let top = pool[0]; for (const x of pool) { n[x.t] = (n[x.t] || 0) + 1; if (n[x.t] > n[top.t]) top = x; }
+      const name = top.k === 1 ? UT[top.t].n : BT[top.t].n;
+      const h = `<div class="cgw"><button class="cg" data-g="${i}" aria-label="ჯგუფი ${i}: ${esc(name)}, ${g.length}"><img src="${framedIcon(top.k === 1 ? 'u' : 'b', top.t, col)}" alt="" draggable="false"><b>${i}</b><small>${g.length}</small></button><button class="cgx" data-x="${i}" aria-label="ჯგუფი ${i}-ის წაშლა">✕</button></div>`;
+      if (units) hr += h; else hl += h;
     }
-    if (this.sel.some(id => { const x = G.m.get(id); return x && x.o === R.pid; })) h += `<button class="cg add" data-add="1" aria-label="მონიშნულის შენახვა">${GLYPH.sgrp}</button>`;
-    if (h !== this.cgH) { el.innerHTML = h; this.cgH = h; }
+    const mine = this.sel.map(id => G.m.get(id)).filter(x => x && x.o === R.pid);
+    if (mine.length) { const add = `<div class="cgw"><button class="cg add" data-add="1" aria-label="მონიშნულის შენახვა">${GLYPH.sgrp}</button></div>`; if (mine.some(x => x.k === 1)) hr = add + hr; else hl = add + hl; }
+    if (er) { if (hl !== this.cgH) { el.innerHTML = hl; this.cgH = hl; } if (hr !== this.cgHR) { er.innerHTML = hr; this.cgHR = hr; } }
+    else { const h = hl + hr; if (h !== this.cgH) { el.innerHTML = h; this.cgH = h; } }
   },
+  delGroup(k) { if (!this.groups[k] || !this.groups[k].length) return; this.groups[k] = []; this.drawGroups(); this.toast('ჯგუფი ' + k + ' წაიშალა'); },
   pickGroup(k) {
     const g = (this.groups[k] || []).filter(id => G.m.has(id)); if (!g.length) return;
     const now = performance.now();
@@ -1052,7 +1126,7 @@ function showErr(e) {
   try {
     console.error(e);
     let box = document.getElementById('errBox');
-    if (!box) { box = document.createElement('div'); box.id = 'errBox'; box.style.cssText = 'position:fixed;left:8px;right:8px;top:44px;z-index:99;background:rgba(120,20,10,.92);color:#fff;font:12px/1.35 monospace;padding:6px 8px;border-radius:6px;white-space:pre-wrap;pointer-events:auto'; box.onclick = () => box.remove(); document.body.appendChild(box); }
+    if (!box) { box = document.createElement('div'); box.id = 'errBox'; box.style.cssText = 'position:fixed;left:8px;right:8px;top:calc(var(--top2,44px) + 4px);z-index:99;background:rgba(120,20,10,.92);color:#fff;font:12px/1.35 monospace;padding:6px 8px;border-radius:6px;white-space:pre-wrap;pointer-events:auto'; box.onclick = () => box.remove(); document.body.appendChild(box); }
     const m = (e && (e.stack || e.message)) || String(e);
     box.textContent += 'შეცდომა: ' + String(m).split('\n').slice(0, 3).join('\n') + '\n';
   } catch (x) { }
@@ -1095,12 +1169,24 @@ function boot() {
   $('cmds').addEventListener('pointerleave', () => { tip.hidden = true; });
   $('selInfo').addEventListener('click', e => { const b = e.target.closest('button[data-act]'); if (b) UI.onCmdClick(b); });
   // saved group chips: tap selects, double tap centres, long press clears
-  { const cg = $('cgroups'); let lpT = null, lpK = null, lpDone = false;
-    cg.addEventListener('pointerdown', e => { const b = e.target.closest('.cg'); if (!b || b.dataset.add) return; lpK = b.dataset.g; lpDone = false; clearTimeout(lpT); lpT = setTimeout(() => { lpDone = true; UI.groups[lpK] = []; UI.drawGroups(); UI.toast('ჯგუფი ' + lpK + ' წაიშალა'); }, 650); });
-    const up = () => clearTimeout(lpT);
-    cg.addEventListener('pointerup', up); cg.addEventListener('pointerleave', up); cg.addEventListener('pointercancel', up);
-    cg.addEventListener('click', e => { const b = e.target.closest('.cg'); if (!b) return; SND.init(); if (b.dataset.add) { UI.onCmdClick({ dataset: { act: 'sgrp' } }); return; } if (lpDone) return; UI.pickGroup(b.dataset.g); });
-    cg.addEventListener('contextmenu', e => e.preventDefault()); }
+  // the ✕ on a chip removes that group with one tap; a long press on the chip does the same
+  { let lpT = null, lpK = null, lpDone = false, lpX = 0, lpY = 0;
+    for (const cg of [$('cgroups'), $('cgroupsR')]) {
+      if (!cg) continue;
+      cg.addEventListener('pointerdown', e => { UI.cgBusy = performance.now(); lpDone = false; clearTimeout(lpT); const b = e.target.closest('.cg'); if (!b || b.dataset.add) return; lpK = b.dataset.g; lpX = e.clientX; lpY = e.clientY; lpT = setTimeout(() => { lpDone = true; try { navigator.vibrate && navigator.vibrate(30); } catch (er) { } UI.delGroup(lpK); }, 600); });
+      const up = () => { clearTimeout(lpT); if (UI.cgBusy) { UI.cgBusy = 0; setTimeout(() => UI.drawGroups(), 30); } };
+      cg.addEventListener('pointermove', e => { if (Math.abs(e.clientX - lpX) + Math.abs(e.clientY - lpY) > 14) clearTimeout(lpT); });
+      cg.addEventListener('pointerup', up); cg.addEventListener('pointercancel', up); cg.addEventListener('scroll', up, { passive: true });
+      cg.addEventListener('click', e => {
+        const x = e.target.closest('.cgx'); if (x) { e.stopPropagation(); SND.init(); UI.delGroup(x.dataset.x); return; }
+        const b = e.target.closest('.cg'); if (!b) return; SND.init(); if (b.dataset.add) { UI.onCmdClick({ dataset: { act: 'sgrp' } }); return; } if (lpDone) { lpDone = false; return; } UI.pickGroup(b.dataset.g);
+      });
+      cg.addEventListener('contextmenu', e => e.preventDefault());
+      cg.addEventListener('selectstart', e => e.preventDefault());
+    } }
+  $('cmds').addEventListener('scroll', () => UI.moreCmds(), { passive: true });
+  addEventListener('resize', () => { UI.layoutTop(); UI.moreCmds(); });
+  try { const ro = new ResizeObserver(() => UI.layoutTop()); ro.observe($('top')); ro.observe($('resBar')); } catch (e) { }
   // quick buttons
   $('bIdle').onclick = () => {
     const idle = G.ents.filter(e => e.o === R.pid && e.k === 1 && (UT[e.t].role === 'wrk' || UT[e.t].role === 'fsh') && (e.st === 'idle' || (MODE === 'guest' && e.anim === 0)));

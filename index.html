@@ -9,7 +9,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&family=Noto+Serif+Georgian:wght@700;900&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--wood:#2a1d13;--wood2:#3a2a1c;--bronze:#c99b3c;--bronze2:#8a6420;--ink:#f3e6c4;--dim:#c8b58c;--accent:#ffcf5a}
+:root{color-scheme:dark;--wood:#2a1d13;--wood2:#3a2a1c;--bronze:#c99b3c;--bronze2:#8a6420;--ink:#f3e6c4;--dim:#c8b58c;--accent:#ffcf5a;
+  /* safe area (notch, rounded corners) and the edges everything on the HUD keeps to */
+  --sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);
+  --eL:max(6px,var(--sl));--eR:max(6px,var(--sr));--eT:max(4px,var(--st));--eB:max(6px,var(--sb));
+  /* bottoms of the two top bars: ui.js measures them; these are only the first guess */
+  --top1:38px;--top2:68px;--topR:38px;
+  --barH:54px;--miniW:150px;--miniH:75px}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;background:#16200f;color:var(--ink);font:15px/1.35 "Noto Sans Georgian",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none;touch-action:none}
@@ -18,62 +24,93 @@ button{font:inherit;color:inherit;cursor:pointer}
 #cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #hud{position:absolute;inset:0;pointer-events:none}
 #hud>*{pointer-events:auto}
+#hud>.cgcol{pointer-events:none}.cgcol>*{pointer-events:auto}
 .panel{background:linear-gradient(180deg,rgba(58,42,28,.94),rgba(34,24,16,.95));border:1.5px solid var(--bronze2);box-shadow:0 0 0 1px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,220,150,.15),0 6px 18px rgba(0,0,0,.45);border-radius:10px}
-#top{position:absolute;top:max(4px,env(safe-area-inset-top));left:max(6px,env(safe-area-inset-left));right:max(6px,env(safe-area-inset-right));height:30px;display:flex;align-items:center;gap:2px;padding:0 4px 0 5px;border-radius:8px;font-size:13px}
-.rs{display:flex;align-items:center;gap:3px;padding:0 5px;font-weight:600;font-variant-numeric:tabular-nums;min-width:52px}
+/* two bars at the top: #top (epoch, season, time of day, buttons) runs edge to edge on the first line,
+   #resBar (resources) sits under it on the left and is only as wide as its numbers */
+#top{position:absolute;top:var(--eT);left:var(--eL);right:var(--eR);min-height:32px;display:flex;flex-wrap:wrap;align-items:center;gap:3px 3px;padding:3px 4px 3px 5px;border-radius:8px;font-size:13px}
+#top>*{flex:none}
+#resBar{position:absolute;top:calc(var(--top1) + 3px);left:var(--eL);max-width:calc(100% - var(--eL) - var(--eR));min-height:28px;display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;padding:2px 5px;border-radius:8px;font-size:13px}
+.rs{flex:none;display:flex;align-items:center;gap:3px;padding:0 4px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;line-height:24px}
+.rs b{min-width:3ch;font-weight:600}
 .rs svg{width:15px;height:15px;flex:none}
 .rs.warn b{color:#ff8a70}
-#playerTag{width:7px;height:18px;border-radius:2px;border:1px solid rgba(0,0,0,.5);margin-right:3px}
-#epoch{padding:0 8px;font-family:"Noto Serif Georgian",serif;font-weight:700;font-size:13px;color:var(--accent);white-space:nowrap}
+#playerTag{width:7px;height:18px;border-radius:2px;border:1px solid rgba(0,0,0,.5);margin-right:2px}
+#epoch{padding:0 4px;font-family:"Noto Serif Georgian",serif;font-weight:700;font-size:13px;color:var(--accent);white-space:nowrap;line-height:1.2}
 #advBar{height:3px;background:rgba(0,0,0,.5);border-radius:2px;margin-top:1px;display:none}
 #advBar i{display:block;height:100%;background:var(--accent);border-radius:2px;width:0}
-#top .sp{flex:1}
-.tb{height:24px;padding:0 8px;border-radius:6px;font-size:12px;font-weight:600;background:rgba(0,0,0,.28);border:1px solid rgba(201,155,60,.45);display:flex;align-items:center;gap:4px;white-space:nowrap}
+.tchip{height:22px;padding:0 7px;border-radius:11px;font-size:12px;font-weight:600;white-space:nowrap;display:flex;align-items:center;gap:3px;background:rgba(0,0,0,.3);border:1px solid rgba(201,155,60,.3);color:var(--ink)}
+.tchip.s0{color:#b6f09a}.tchip.s1{color:#ffe27a}.tchip.s2{color:#ffb070}.tchip.s3{color:#cfe8ff}
+.tchip.night{color:#c9d4ff}
+#top .sp{flex:1 1 0;min-width:0}
+.tb{height:26px;padding:0 7px;border-radius:6px;font-size:12px;font-weight:600;background:rgba(0,0,0,.28);border:1px solid rgba(201,155,60,.45);display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;min-width:30px}
 .tb svg{width:15px;height:15px}
 .tb b{font-size:11px;background:#000a;border-radius:6px;padding:0 4px}
 .tb.hot{border-color:var(--accent);color:var(--accent)}
 .tb.on{background:linear-gradient(180deg,#8a2c18,#5a1a0c);border-color:#ff9a6a}
-#toasts{position:absolute;top:40px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none}
-.toast{background:rgba(25,18,12,.88);border:1px solid var(--bronze2);padding:4px 12px;border-radius:7px;font-weight:600;font-size:13px;transition:opacity .5s,transform .5s;white-space:nowrap}
+#toasts{position:absolute;top:calc(var(--top2) + 6px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - var(--eL) - var(--eR) - 130px);display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none}
+.toast{background:rgba(25,18,12,.88);border:1px solid var(--bronze2);padding:4px 12px;border-radius:7px;font-weight:600;font-size:13px;transition:opacity .5s,transform .5s;text-align:center;max-width:100%}
 .toast.big{font-family:"Noto Serif Georgian",serif;font-size:16px;color:var(--accent);padding:6px 16px}
 .toast.alert{background:rgba(120,20,10,.9);border-color:#ff7a5a}
 .toast.out{opacity:0;transform:translateY(-8px)}
-#miniWrap{position:absolute;left:max(6px,env(safe-area-inset-left));bottom:max(6px,env(safe-area-inset-bottom));padding:3px;border-radius:8px}
-#mini{width:150px;height:75px;display:block;touch-action:none}
-#bar{position:absolute;left:calc(max(6px,env(safe-area-inset-left)) + 164px);right:max(6px,env(safe-area-inset-right));bottom:max(6px,env(safe-area-inset-bottom));height:42px;padding:3px 4px;display:flex;gap:6px;align-items:center;border-radius:8px;overflow:hidden}
-#cgroups{position:absolute;left:max(4px,env(safe-area-inset-left));top:40px;display:flex;flex-direction:column;gap:4px;max-height:calc(100% - 130px);overflow:hidden}
-.cg{width:34px;height:34px;border-radius:6px;background:rgba(25,18,12,.82);border:1px solid var(--bronze2);position:relative;padding:0;color:inherit}
-.cg img{width:28px;height:28px;position:absolute;left:3px;top:3px}
-.cg b{position:absolute;right:2px;top:0;font-size:11px;color:var(--accent)}
-.cg.add{display:flex;align-items:center;justify-content:center;border-style:dashed}
-.cg.add svg{width:20px;height:20px}
-.cg small{position:absolute;right:2px;bottom:0;font-size:9.5px}
-#selInfo{flex:none;max-width:42%;display:flex;align-items:center;gap:5px}
-.desel{width:30px}
+#miniWrap{position:absolute;left:var(--eL);bottom:var(--eB);padding:3px;border-radius:8px}
+#mini{width:var(--miniW);height:var(--miniH);display:block;touch-action:none}
+/* bottom panel: what is selected on the left, its buttons on the right (they scroll sideways when many) */
+#bar{position:absolute;left:calc(var(--eL) + var(--miniW) + 14px);right:var(--eR);bottom:var(--eB);height:var(--barH);padding:3px 4px;display:flex;gap:6px;align-items:center;border-radius:8px;overflow:hidden}
+/* saved groups: buildings in the left column, troops (and mixed groups with any troops) in the right one */
+.cgcol{position:absolute;display:flex;flex-direction:column;gap:10px;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;touch-action:pan-y;padding:14px 12px 4px 2px;pointer-events:auto}
+.cgcol::-webkit-scrollbar{display:none}
+.cgcol:empty{display:none}
+#cgroups{left:calc(var(--eL) - 2px);top:calc(var(--top2) + 2px);max-height:calc(100% - var(--top2) - var(--miniH) - 6px - 14px - var(--eB))}
+#cgroupsR{right:calc(var(--eR) - 2px);top:calc(var(--topR) + 2px);max-height:calc(100% - var(--topR) - var(--barH) - 12px - var(--eB));padding:14px 2px 4px 12px;align-items:flex-end}
+.cgw{position:relative;flex:none;width:48px;height:48px}
+.cg{width:48px;height:48px;border-radius:8px;background:radial-gradient(circle at 50% 42%,rgba(90,70,45,.9),rgba(25,18,12,.88) 72%);border:1.5px solid var(--bronze2);position:relative;padding:0;color:inherit;display:block;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.cg img{position:absolute;left:2px;top:2px;width:41px;height:41px;object-fit:contain;pointer-events:none;-webkit-user-drag:none;-webkit-touch-callout:none}
+.cg b{position:absolute;left:2px;top:1px;min-width:15px;height:15px;line-height:15px;border-radius:5px;background:#000b;font-size:11px;color:var(--accent);text-align:center;pointer-events:none}
+.cg small{position:absolute;right:2px;bottom:1px;min-width:15px;height:15px;line-height:15px;border-radius:5px;background:#000b;padding:0 3px;font-size:10.5px;font-weight:700;pointer-events:none}
+.cg.add{display:flex;align-items:center;justify-content:center;border-style:dashed;background:rgba(25,18,12,.75)}
+.cg.add svg{width:24px;height:24px}
+/* the ✕ that removes one saved group: a separate button on the chip's corner, pointing into the map */
+.cgx{position:absolute;top:-10px;right:-12px;width:23px;height:23px;border-radius:50%;padding:0;background:#5a1a0c;border:1.5px solid #ff9a6a;color:#ffd9c8;font:700 13px/1 system-ui,sans-serif;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px #000a;-webkit-touch-callout:none}
+.cgx::after{content:"";position:absolute;inset:-5px}
+#cgroupsR .cgx{right:auto;left:-12px}
+#cgroupsR .cg b{left:auto;right:2px}
+#selInfo{flex:0 1 auto;max-width:52%;display:flex;align-items:center;gap:5px;overflow:hidden;height:100%}
+#bar.placing #selInfo{max-width:72%}
+.desel{width:42px}
 .s1{display:flex;gap:5px;align-items:center;min-width:0}
-.s1 img{width:34px;height:34px;background:rgba(0,0,0,.3);border-radius:6px;border:1px solid var(--bronze2);flex:none}
-.s1 div{display:flex;flex-direction:column;min-width:0;line-height:1.15}
+.s1 img{width:42px;height:42px;object-fit:contain;background:rgba(0,0,0,.3);border-radius:6px;border:1px solid var(--bronze2);flex:none}
+.s1 div{display:flex;flex-direction:column;min-width:0;line-height:1.12}
 .s1 b{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.s1 small{font-size:11px;color:var(--dim);white-space:nowrap}
-.hp{display:block;height:4px;width:92px;background:#0008;border-radius:2px;margin:2px 0}
+.s1 b.long{font-size:11.5px}
+.s1 b.long2{font-size:10.5px;letter-spacing:-.1px}
+.s1 small{font-size:10.5px;line-height:1.13;color:var(--dim);white-space:normal;overflow-wrap:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+#bar.placing .s1 small{-webkit-line-clamp:3;line-clamp:3}
+.hp{display:block;height:4px;width:92px;max-width:100%;background:#0008;border-radius:2px;margin:2px 0;flex:none}
 .hp i{display:block;height:100%;background:#5ad04a;border-radius:2px}
-.groups{display:flex;gap:3px;overflow-x:auto}
-.grp{width:34px;height:34px;border-radius:6px;background:rgba(0,0,0,.3);border:1px solid var(--bronze2);position:relative;padding:0;flex:none}
-.grp img{width:100%;height:100%}
+.groups{display:flex;gap:3px;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
+.groups::-webkit-scrollbar{display:none}
+.grp{width:42px;height:42px;border-radius:6px;background:rgba(0,0,0,.3);border:1px solid var(--bronze2);position:relative;padding:0;flex:none}
+.grp img{position:absolute;inset:2px;width:36px;height:36px;object-fit:contain}
 .grp b{position:absolute;right:1px;bottom:0;font-size:11px;text-shadow:0 0 3px #000,0 0 2px #000}
-#cmds{flex:1;display:flex;gap:4px;align-items:center;overflow-x:auto;scrollbar-width:none;height:100%}
+#cmds{flex:1 1 0;display:flex;gap:4px;align-items:center;overflow-x:auto;scrollbar-width:none;height:100%;touch-action:pan-x}
 #cmds::-webkit-scrollbar{display:none}
-.cmd{flex:none;width:38px;height:36px;border-radius:7px;background:linear-gradient(180deg,#4a3826,#2c2016);border:1px solid var(--bronze2);display:flex;align-items:center;justify-content:center;padding:0;position:relative}
-.cmd img{width:32px;height:32px}
-.cmd svg{width:20px;height:20px}
-.cmd span{font-size:10px;font-weight:600;line-height:1}
+/* more buttons than fit: the last one fades out, so it shows the row scrolls */
+#cmds.more{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent)}
+.cmd{flex:none;width:44px;height:44px;border-radius:7px;background:linear-gradient(180deg,#4a3826,#2c2016);border:1px solid var(--bronze2);display:flex;align-items:center;justify-content:center;padding:0;position:relative}
+.cmd img{width:40px;height:40px;object-fit:contain}
+.cmd svg{width:24px;height:24px}
+.cmd span{font-size:10.5px;font-weight:600;line-height:1.1}
+/* a button that has a word, not a picture: as wide as its longest word, two or three lines */
+.cmd.txt{width:auto;min-width:48px;max-width:112px;padding:2px 6px}
+.cmd.txt span{white-space:normal;text-align:center;overflow-wrap:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
 .cmd kbd{position:absolute;top:0;right:2px;font:600 9px system-ui;color:var(--dim)}
 @media (pointer:coarse){.cmd kbd{display:none}}
 .cmd.no{opacity:.45}
 .cmd:active,.tb:active,.qi:active{transform:translateY(1px);filter:brightness(1.25)}
 .sep{flex:none;width:1px;height:26px;background:rgba(201,155,60,.35);margin:0 2px}
-.qi{flex:none;width:30px;height:30px;padding:0;border-radius:6px;background:#0006;border:1px solid var(--bronze2);position:relative;overflow:hidden}
-.qi img{width:100%;height:100%}
+.qi{flex:none;width:36px;height:36px;padding:0;border-radius:6px;background:#0006;border:1px solid var(--bronze2);position:relative;overflow:hidden}
+.qi img{width:100%;height:100%;object-fit:contain}
 .qi i{position:absolute;left:0;bottom:0;width:100%;background:rgba(255,207,90,.45);height:0}
 #tip{position:absolute;background:rgba(20,14,9,.95);border:1px solid var(--bronze);border-radius:7px;padding:4px 9px;display:flex;flex-direction:column;pointer-events:none;max-width:240px}
 #tip img{width:150px;height:150px;object-fit:contain;align-self:center;margin:-4px 0 2px}#tip b{font-size:13px}#tip small{font-size:12px;color:var(--dim)}
@@ -113,17 +150,31 @@ input:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:
 @media (orientation:portrait){#rotate:not(.dismissed){display:flex}}
 #rotate svg{width:90px;height:90px}
 @media (max-height:430px){.screen h1{font-size:40px}.mbtn{height:44px;margin:6px 0}}
-@media (max-width:760px){.rs{min-width:44px;padding:0 3px}#epoch{display:none}.tb{padding:0 6px}}
+/* a small phone on its side (740-820 wide): the first bar still fits one line */
+@media (max-width:820px){#top{gap:2px}.tb{padding:0 4px;font-size:11.5px}.tchip{padding:0 5px;font-size:11.5px}#epoch{padding:0 3px;font-size:12.5px}}
+@media (max-width:760px){.rs{padding:0 3px}}
+/* narrow (a phone held upright): the top bar may take two lines, the bottom panel goes over the minimap, full width */
+@media (max-width:600px){
+  /* two rows: what is selected over the whole width, its buttons under it */
+  :root{--barH:106px}
+  #bar{left:var(--eL);bottom:calc(var(--eB) + var(--miniH) + 12px);flex-wrap:wrap;align-content:space-between;row-gap:4px}
+  #selInfo,#bar.placing #selInfo{flex:1 0 100%;max-width:100%;height:48px}
+  #cmds{flex:1 0 100%;height:48px}
+  .s1 b.long,.s1 b.long2{font-size:12.5px;letter-spacing:0}
+  #cgroups{max-height:calc(100% - var(--top2) - var(--miniH) - var(--barH) - 30px - var(--eB))}
+  #cgroupsR{max-height:calc(100% - var(--topR) - var(--miniH) - var(--barH) - 30px - var(--eB))}
+  #toasts{max-width:calc(100% - var(--eL) - var(--eR) - 20px)}
+}
 @media (prefers-reduced-motion:reduce){.toast{transition:none}}
 #lobbyWarn{background:rgba(220,70,50,.18);border:1px solid rgba(230,90,70,.6);border-radius:10px;padding:8px 10px;margin:6px 0;text-align:left}#mpNo p{margin:6px 0;text-align:left}
-#netBanner{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:60;background:rgba(30,20,12,.92);color:#f3e6c4;border:1px solid #c9a24a;border-radius:10px;padding:8px 12px;font-size:14px;max-width:92vw;text-align:center}
+#netBanner{position:fixed;left:50%;top:calc(var(--top2) + 6px);transform:translateX(-50%);z-index:60;background:rgba(30,20,12,.92);color:#f3e6c4;border:1px solid #c9a24a;border-radius:10px;padding:8px 12px;font-size:14px;max-width:92vw;text-align:center}
 #giftBox{margin:6px 0 10px}#giftBtns{display:grid;grid-template-columns:repeat(5,auto);gap:6px;justify-content:center}#giftBtns button{font-size:13px;padding:6px 8px}
 </style>
 <script>
-(function(){window.IMP_VER='5b17d5c1';var E=window.__bootErr=[];
+(function(){window.IMP_VER='fab9a22f';var E=window.__bootErr=[];
 addEventListener('error',function(e){var t=e.target;if(t&&t.src&&t!==window)E.push('ფაილი ვერ ჩაიტვირთა: '+String(t.src).split('/').pop());else E.push((e.message||'error')+' '+String(e.filename||'').split('/').pop()+':'+(e.lineno||''));if(!window.__booted)setTimeout(show,300);},true);
 function show(){if(window.__booted||document.getElementById('bootFail'))return;var d=document.createElement('div');d.id='bootFail';d.style.cssText='position:fixed;inset:0;z-index:200;background:#120e08;color:#f3e7cc;font:15px/1.45 system-ui,sans-serif;padding:20px;overflow:auto';
-var txt='imperia 5b17d5c1'+'\n'+navigator.userAgent+'\n'+(E.length?E.join('\n'):'ჩატვირთვა 25 წამზე მეტხანს გაგრძელდა');
+var txt='imperia fab9a22f'+'\n'+navigator.userAgent+'\n'+(E.length?E.join('\n'):'ჩატვირთვა 25 წამზე მეტხანს გაგრძელდა');
 d.innerHTML='<b>თამაში ვერ ჩაირთო.</b><p>ჯერ „თავიდან ჩატვირთვა“ სცადე. თუ ისევ ასეა, ტექსტი დააკოპირე და გამომიგზავნე.</p><textarea readonly style="width:100%;height:120px;font:12px monospace;background:#000;color:#e9dcc0"></textarea><p><button id="bfR" style="font-size:16px;padding:8px 14px">თავიდან ჩატვირთვა</button> <button id="bfC" style="font-size:16px;padding:8px 14px">კოპირება</button></p>';
 document.body.appendChild(d);var ta=d.querySelector('textarea');ta.value=txt;
 document.getElementById('bfR').onclick=function(){location.reload();};
@@ -139,13 +190,9 @@ setTimeout(show,25000);})();
   <div id="hud" hidden>
     <div id="top" class="panel">
       <i id="playerTag"></i>
-      <div class="rs" title="საკვები"><svg viewBox="0 0 20 20"><circle cx="10" cy="11.5" r="6.5" fill="#c9302c"/><circle cx="8" cy="9.5" r="2" fill="#ff8a7a"/><path d="M10 5c0-2 1-3 3-3-1 2-1.5 2.5-3 3z" fill="#4a9a3a"/></svg><b id="r_food">0</b></div>
-      <div class="rs" title="ხე"><svg viewBox="0 0 20 20"><rect x="2" y="7" width="16" height="6" rx="3" fill="#8a5a32"/><ellipse cx="17" cy="10" rx="2" ry="3" fill="#d9b27a"/><rect x="3" y="12" width="13" height="5" rx="2.5" fill="#6e4424"/></svg><b id="r_wood">0</b></div>
-      <div class="rs" title="ქვა"><svg viewBox="0 0 20 20"><path d="M2 15l3-8 6-3 6 4 1 7z" fill="#9a968e"/><path d="M5 7l6-3 6 4-6 2z" fill="#c8c4bc"/></svg><b id="r_stone">0</b></div>
-      <div class="rs" title="ოქრო"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="#e8b41c"/><circle cx="10" cy="10" r="4.6" fill="none" stroke="#a77d00" stroke-width="1.4"/></svg><b id="r_gold">0</b></div>
-      <div class="rs" title="რკინა"><svg viewBox="0 0 20 20"><path d="M3 13l2-5h10l2 5z" fill="#7d8790"/><path d="M5 8h10l-1.5-3h-7z" fill="#a9b3bd"/><rect x="3" y="13" width="14" height="3" rx="1" fill="#5a636c"/></svg><b id="r_iron">0</b></div>
-      <div class="rs" title="მოსახლეობა"><svg viewBox="0 0 20 20"><circle cx="10" cy="6" r="3.2" fill="#e2b48a"/><path d="M4 18c0-5 2.5-7.5 6-7.5s6 2.5 6 7.5z" fill="#6aa0e8"/></svg><b id="r_pop">0</b></div>
       <div id="epoch"><span id="epochName"></span><div id="advBar"><i></i></div></div>
+      <span id="seaTag" class="tchip" hidden></span>
+      <span id="dnTag" class="tchip" hidden></span>
       <div class="sp"></div>
       <button id="bIdle" class="tb">უსაქმური <b>0</b></button>
       <button id="bArmy" class="tb">ჯარი</button>
@@ -157,9 +204,18 @@ setTimeout(show,25000);})();
       <button id="fsBtn" class="tb" aria-label="სრული ეკრანი"><svg viewBox="0 0 20 20" width="14" height="14"><path d="M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
       <button id="bMenu" class="tb">მენიუ</button>
     </div>
+    <div id="resBar" class="panel">
+      <div class="rs" title="საკვები"><svg viewBox="0 0 20 20"><circle cx="10" cy="11.5" r="6.5" fill="#c9302c"/><circle cx="8" cy="9.5" r="2" fill="#ff8a7a"/><path d="M10 5c0-2 1-3 3-3-1 2-1.5 2.5-3 3z" fill="#4a9a3a"/></svg><b id="r_food">0</b></div>
+      <div class="rs" title="ხე"><svg viewBox="0 0 20 20"><rect x="2" y="7" width="16" height="6" rx="3" fill="#8a5a32"/><ellipse cx="17" cy="10" rx="2" ry="3" fill="#d9b27a"/><rect x="3" y="12" width="13" height="5" rx="2.5" fill="#6e4424"/></svg><b id="r_wood">0</b></div>
+      <div class="rs" title="ქვა"><svg viewBox="0 0 20 20"><path d="M2 15l3-8 6-3 6 4 1 7z" fill="#9a968e"/><path d="M5 7l6-3 6 4-6 2z" fill="#c8c4bc"/></svg><b id="r_stone">0</b></div>
+      <div class="rs" title="ოქრო"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="#e8b41c"/><circle cx="10" cy="10" r="4.6" fill="none" stroke="#a77d00" stroke-width="1.4"/></svg><b id="r_gold">0</b></div>
+      <div class="rs" title="რკინა"><svg viewBox="0 0 20 20"><path d="M3 13l2-5h10l2 5z" fill="#7d8790"/><path d="M5 8h10l-1.5-3h-7z" fill="#a9b3bd"/><rect x="3" y="13" width="14" height="3" rx="1" fill="#5a636c"/></svg><b id="r_iron">0</b></div>
+      <div class="rs" title="მოსახლეობა"><svg viewBox="0 0 20 20"><circle cx="10" cy="6" r="3.2" fill="#e2b48a"/><path d="M4 18c0-5 2.5-7.5 6-7.5s6 2.5 6 7.5z" fill="#6aa0e8"/></svg><b id="r_pop">0</b></div>
+    </div>
     <div id="toasts"></div>
     <div id="miniWrap" class="panel"><canvas id="mini"></canvas></div>
-    <div id="cgroups"></div>
+    <div id="cgroups" class="cgcol" aria-label="შენახული შენობები"></div>
+    <div id="cgroupsR" class="cgcol" aria-label="შენახული ჯარი"></div>
     <div id="bar" class="panel" hidden><div id="selInfo"></div><div id="cmds"></div></div>
     <div id="tip" hidden></div>
   </div>
@@ -242,7 +298,7 @@ setTimeout(show,25000);})();
         <li><b>უსაქმური:</b> ერთი შეხება გაჩვენებს მომდევნო უსაქმურ მშრომელს, ორჯერ შეხება მონიშნავს ყველას.</li>
         <li><b>კამერა:</b> ერთი თითით გადაადგილე, ორი თითით გაადიდე. რუკის პატარა სურათზეც შეგიძლია შეხება.</li>
         <li><b>ეპოქა:</b> ქალაქის ცენტრში დააჭირე შემდეგ ეპოქას. ახალ ეპოქაში ახალი ჯარი და შენობები გამოჩნდება.</li>
-        <li><b>საწყობი:</b> მუშები ჩაასახლე საწყობში. ჩასახლებული მუშები თავად აგროვებენ ახლომდებარე რესურსს. 5 მუშაზე საწყობი მუშებს გამოუშვებს, 15-ზე ირგვლივ შეგროვება 20%-ით ჩქარდება, 50-ზე საწყობი ქალაქის ცენტრად იქცევა.</li>
+        <li><b>საწყობი:</b> მუშები ჩაასახლე საწყობში. ჩასახლებული მუშები თავად აგროვებენ ახლომდებარე რესურსს. 5 მუშაზე საწყობი მუშებს ამზადებს, 15-ზე მასში მიტანილი ყველა რესურსი 20%-ით მეტად ითვლება, 50-ზე საწყობი მთავარ სახლად იქცევა. ის 50 მუშა მასში სამუდამოდ რჩება: მუშებს 2-ჯერ სწრაფად ამზადებს და სახლს 10 ადგილს უმატებს.</li>
         <li><b>კოშკის განვითარება:</b> მონიშნე კოშკი და დააჭირე ისარს. სამი დონეა: არბალეტი, ზარბაზანი, სარაკეტო. ყოველი დონე შორს და ძლიერად ისვრის.</li>
         <li><b>საწყობი რესურსის გვერდით:</b> თუ საწყობს ან ქალაქის ცენტრს რესურსის გვერდით ააშენებ, მუშა ადგილიდან აღარ დაიძვრება და პირდაპირ ჩააბარებს.</li>
         <li>მოიგებს ის, ვინც მეტოქის ქალაქის ცენტრს დაანგრევს.</li>
@@ -255,7 +311,7 @@ setTimeout(show,25000);})();
         <li><b>Ctrl+1…9</b> ინახავს ჯგუფს, <b>1…9</b> ირჩევს, ორჯერ დაჭერა მასზე გადაგიყვანს.</li>
         <li><b>H</b> ბაზა, <b>.</b> უსაქმური მშრომელი (ორჯერ: ყველა უსაქმური), <b>Q</b> მთელი ჯარი, <b>A</b> შეტევით სვლა, <b>S</b> გაჩერება, <b>Delete</b> შენობის დანგრევა, <b>Esc</b> გაუქმება.</li>
         <li>ღილაკებზე მითითებული ასოებით აშენებ და წვრთნი: მაგ. <b>E</b> სახლი, <b>W</b> მშრომელი, <b>N</b> შემდეგი ეპოქა.</li>
-              <li><b>ჯგუფები:</b> მონიშნე ჯარი ან შენობები და მარცხენა სვეტში დააჭირე შენახვის კუბიკს. კუბიკზე შეხება ირჩევს, ორჯერ შეხება იქ გადაგიყვანს, ხანგრძლივი დაჭერა შლის.</li>
+              <li><b>ჯგუფები:</b> მონიშნე ჯარი ან შენობები და დააჭირე შენახვის კუბიკს. შენობები ინახება მარცხენა სვეტში, ჯარი (და შერეული ჯგუფი, რომელშიც ჯარიც არის) მარჯვენაში. კუბიკზე შეხება ირჩევს, ორჯერ შეხება იქ გადაგიყვანს, კუთხის ✕ ან ხანგრძლივი დაჭერა შლის.</li>
         <li><b>შერეული მონიშვნა:</b> ზედა ზოლის <b>＋</b> ღილაკი ჩართე და შეხებით დაუმატე ან მოაკელი ნებისმიერი ერთეული ან შენობა (მაგ. ორი ცენტრი და საწყობი). S Pen-ის გვერდითი ღილაკით ან Shift-ით იგივე ხდება.</li>
         <li><b>ერთნაირი შენობები:</b> შენობაზე ორჯერ შეხება მონიშნავს ყველა ასეთს ეკრანზე. მერე ერთ ღილაკზე დაჭერით თითოეულში ერთი ერთეული ჩადგება რიგში.</li>
         <li><b>ფერმა:</b> შუაში ბეღელია, გარშემო ნაკვეთები, თითოში ერთი ფერმერი. საკვები პირდაპირ მარაგში შედის. ფერმაში ჩასახლებული 5, 15 და 50 მუშა საკვებს ზრდის.</li>
@@ -307,17 +363,17 @@ setTimeout(show,25000);})();
     <button id="rotOk" class="mbtn small" style="width:200px">ასე გაგრძელება</button>
   </div>
 </div>
-<script defer src="data.js?v=5b17d5c1"></script>
-<script defer src="sim.js?v=5b17d5c1"></script>
-<script defer src="ai.js?v=5b17d5c1"></script>
-<script defer src="sprites.js?v=5b17d5c1"></script>
-<script defer src="three.min.js?v=5b17d5c1"></script>
-<script defer src="render3d.js?v=5b17d5c1"></script>
-<script defer src="render.js?v=5b17d5c1"></script>
-<script defer src="peerjs.min.js?v=5b17d5c1"></script>
-<script defer src="mqtt.min.js?v=5b17d5c1"></script>
-<script defer src="netlink.js?v=5b17d5c1"></script>
-<script defer src="net.js?v=5b17d5c1"></script>
-<script defer src="ui.js?v=5b17d5c1"></script>
+<script defer src="data.js?v=fab9a22f"></script>
+<script defer src="sim.js?v=fab9a22f"></script>
+<script defer src="ai.js?v=fab9a22f"></script>
+<script defer src="sprites.js?v=fab9a22f"></script>
+<script defer src="three.min.js?v=fab9a22f"></script>
+<script defer src="render3d.js?v=fab9a22f"></script>
+<script defer src="render.js?v=fab9a22f"></script>
+<script defer src="peerjs.min.js?v=fab9a22f"></script>
+<script defer src="mqtt.min.js?v=fab9a22f"></script>
+<script defer src="netlink.js?v=fab9a22f"></script>
+<script defer src="net.js?v=fab9a22f"></script>
+<script defer src="ui.js?v=fab9a22f"></script>
 </body>
 </html>

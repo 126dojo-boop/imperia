@@ -58,7 +58,9 @@ function seasonTick() {
   const want = iceDue(G.t);
   if (!!G.frozen === want) return;
   G.frozen = want;
+  const docks = want ? G.ents.filter(b => b.k === 2 && b.t === 'dock' && b.hp > 0) : [];
   for (const i of iceTiles()) {
+    if (want && docks.length) { const x = i % N + 0.5, y = (i / N | 0) + 0.5; if (docks.some(b => edgeDist(x, y, b) < 3.5)) continue; } // harbours stay open
     if (want && G.blk[i] === 1) G.blk[i] = 7;
     else if (!want && G.blk[i] === 7) G.blk[i] = 1;
   }
@@ -73,6 +75,23 @@ function seasonTick() {
     }
   }
   if (typeof UI !== 'undefined' && UI.onIce) UI.onIce(want);
+}
+// a land unit standing on water, or on a tile it can't leave, is put on the nearest open land
+function rescueStuck() {
+  const nv = NAV, av = AIR, po = PO; NAV = false; AIR = false;
+  try {
+    for (const u of G.ents) {
+      if (u.k !== 1 || u.hp <= 0 || UT[u.t].air || UT[u.t].naval) continue;
+      PO = u.o;
+      const X = Math.floor(u.x), Y = Math.floor(u.y); if (X < 0 || Y < 0 || X >= N || Y >= N) continue;
+      const i = Y * N + X;
+      let open = passI(i);
+      if (open) { let nb = 0; for (let j = -1; j <= 1 && !nb; j++) for (let k = -1; k <= 1; k++) { if (!j && !k) continue; const x2 = X + k, y2 = Y + j; if (x2 >= 0 && y2 >= 0 && x2 < N && y2 < N && passI(y2 * N + x2)) { nb = 1; break; } } if (!nb) open = false; }
+      if (open) continue;
+      const sp = nearestTile(u.x, u.y, k => { if (!passI(k)) return false; const kx = k % N, ky = (k / N) | 0; for (let j = -1; j <= 1; j++) for (let q = -1; q <= 1; q++) { if (!j && !q) continue; const x2 = kx + q, y2 = ky + j; if (x2 >= 0 && y2 >= 0 && x2 < N && y2 < N && passI(y2 * N + x2)) return true; } return false; });
+      if (sp) { u.x = sp[0]; u.y = sp[1]; u.path = null; u.repath = 0; u.stuck = 0; }
+    }
+  } finally { NAV = nv; AIR = av; PO = po; }
 }
 function nearestTile(x, y, ok) {
   for (let r = 1; r < 12; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
@@ -296,10 +315,13 @@ function aniWalk(a, tx, ty, spd, dt) {
   return true;
 }
 // a deer is shot or speared: it becomes 250 food lying on the ground
-function killAnimal(a, by) {
-  if (a.t === 'deer') {
-    const X = Math.floor(a.x), Y = Math.floor(a.y);
-    if (G.blk[Y * N + X] === 0) { const id = G.res.length; G.res.push({ id, t: 'meat', x: X, y: Y, a: RT.meat.amt, v: a.id }); G.blk[Y * N + X] = 2; G.resAt[Y * N + X] = id; G.resChanged.add(id); a.rid = id; a.st = 'dead'; a.x = X + 0.5; a.y = Y + 0.5; a.hp = 0; return id; }
+function killAnimal(a, by) { // any animal leaves food where it falls: a deer 250, a wolf 120
+  const amt = (ANIMALS[a.t] && ANIMALS[a.t].food) || 0;
+  if (amt > 0) {
+    let X = Math.floor(a.x), Y = Math.floor(a.y);
+    if (!(X >= 0 && Y >= 0 && X < N && Y < N && G.blk[Y * N + X] === 0)) { const sp = nearestTile(a.x, a.y, k => G.blk[k] === 0); if (sp) { X = Math.floor(sp[0]); Y = Math.floor(sp[1]); } else { a.st = 'gone'; a.hp = 0; return -1; } }
+    const id = G.res.length; G.res.push({ id, t: 'meat', x: X, y: Y, a: amt, v: a.id }); G.blk[Y * N + X] = 2; G.resAt[Y * N + X] = id; G.resChanged.add(id);
+    a.rid = id; a.st = 'dead'; a.x = X + 0.5; a.y = Y + 0.5; a.hp = 0; return id;
   }
   a.st = 'gone'; a.hp = 0; return -1;
 }
@@ -321,7 +343,7 @@ function aniTick(dt) {
       let th = null; nearUnits(a.x, a.y, 4, u => { if (u.k === 1 && u.hp > 0 && dist(u.x, u.y, a.x, a.y) < 2.3) th = u; });
       for (const w of G.ani) if (w.t === 'wolf' && w.st !== 'gone' && w.st !== 'dead' && dist(w.x, w.y, a.x, a.y) < 4) th = w;
       if (th && a.st !== 'caught') { a.st = 'flee'; a.ft = 2.5; const dx = a.x - th.x, dy = a.y - th.y, d = Math.hypot(dx, dy) || 1; a.tx = a.x + dx / d * 4; a.ty = a.y + dy / d * 4; }
-      if (a.st === 'flee') { a.ft -= dt; if (aniWalk(a, a.tx, a.ty, D.run, dt) || a.ft <= 0) { a.st = 'idle'; a.hx = a.x; a.hy = a.y; } continue; }
+      if (a.st === 'flee') { a.ft -= dt; if (aniWalk(a, a.tx, a.ty, D.run * (a.hurt && G.t - a.hurt < 20 ? 0.5 : 1), dt) || a.ft <= 0) { a.st = 'idle'; a.hx = a.x; a.hy = a.y; } continue; }
     }
     if (a.t === 'wolf') {
       let t = a.tgt != null ? G.m.get(a.tgt) : null;
@@ -410,16 +432,20 @@ function setBlock(b, v) {
   for (let y = b.y; y < b.y + b.s; y++) for (let x = b.x; x < b.x + b.s; x++) G.blk[y * N + x] = v;
 }
 // a bridge runs straight across water from one bank to the other: 'bridge' along x, 'bridgeV' along y
+// bridges reach up to 40 tiles; past 10 tiles the price and the building time grow with the length
+const BRIDGE_MAX = 40;
+function bridgeCost(n) { const k = Math.max(1, n / 10); return { wood: Math.round(100 * k / 5) * 5, stone: Math.round(60 * k / 5) * 5 }; }
+function bridgeSpot(t, x, y) { if (bridgeOK(t, x, y)) return { t, x, y, n: bridgeTiles(t, x, y).length }; return bridgeAt(x, y); }
 function bridgeTiles(t, x, y) {
   const dx = t === 'bridge' ? 1 : 0, dy = 1 - dx, out = [];
-  for (let i = 0; i < 12; i++) { const tx = x + dx * i, ty = y + dy * i; if (tx >= N || ty >= N || G.ter[ty * N + tx] !== 4) break; out.push([tx, ty]); }
+  for (let i = 0; i < BRIDGE_MAX + 2; i++) { const tx = x + dx * i, ty = y + dy * i; if (tx >= N || ty >= N || G.ter[ty * N + tx] !== 4) break; out.push([tx, ty]); }
   return out;
 }
 function bridgeOK(t, x, y) {
   if (x < 1 || y < 1 || x >= N - 1 || y >= N - 1 || G.ter[y * N + x] !== 4) return false;
   const dx = t === 'bridge' ? 1 : 0, dy = 1 - dx;
   if (G.ter[(y - dy) * N + x - dx] === 4) return false; // must start at a bank
-  const ts = bridgeTiles(t, x, y); if (ts.length < 1 || ts.length > 10) return false;
+  const ts = bridgeTiles(t, x, y); if (ts.length < 1 || ts.length > BRIDGE_MAX) return false;
   for (const [tx, ty] of ts) if (G.blk[ty * N + tx] !== 1) return false;
   const [ex, ey] = ts[ts.length - 1], fx = ex + dx, fy = ey + dy;
   return landFree(x - dx, y - dy) && landFree(fx, fy);
@@ -470,11 +496,10 @@ function canPlace(t, x, y, strict) {
   const s = BT[t].s;
   if (BT[t].dock && !coastal(x, y, s)) return false;
   // walls and gates may stand on the map's last row, so a wall can close off the way along the edge
-  const m = (t === 'wall' || t === 'gate') ? 0 : 1;
-  if (x < m || y < m || x + s > N - m || y + s > N - m) return false;
+  if (x < 0 || y < 0 || x + s > N || y + s > N) return false; // every building may stand right at the map's edge
   for (let j = y; j < y + s; j++) for (let i = x; i < x + s; i++) if (G.blk[j * N + i] !== 0) return false;
   if (strict) {
-    for (let j = y - 1; j <= y + s; j++) for (let i = x - 1; i <= x + s; i++) if (G.blk[j * N + i] === 3) return false;
+    for (let j = y - 1; j <= y + s; j++) for (let i = x - 1; i <= x + s; i++) if (i >= 0 && j >= 0 && i < N && j < N && G.blk[j * N + i] === 3) return false;
   }
   // units standing there?
   for (const e of G.ents) if (e.k === 1 && e.x > x - 0.2 && e.x < x + s + 0.2 && e.y > y - 0.2 && e.y < y + s + 0.2 && e.o !== -1) {
@@ -507,7 +532,7 @@ function updatePop() {
   for (const e of G.ents) {
     const p = G.players[e.o]; if (!p) continue;
     if (e.k === 1) { p.pop += UT[e.t].pop; if (e.cargo) for (const c2 of e.cargo) p.pop += UT[c2.t].pop; }
-    else if (e.done) { p.cap += BT[e.t].pop || 0; if (e.t === 'tc') p.hasTc = true; }
+    else if (e.done) { p.cap += (BT[e.t].pop || 0) + (e.resid ? 10 : 0); if (e.t === 'tc') p.hasTc = true; } // residents of a grown main house add room for 10
     if (e.k === 2 && e.t === 'tc' && e.gar && e.gar.length) p.pop += e.gar.length; // sheltering in the town center still counts; storehouse and farm residents do not
     else if (e.t === 'tc') p.hasTc = true;
   }
@@ -525,10 +550,19 @@ function heapPop(h) {
   return top;
 }
 // goal: {x,y} (tile) or rect {x,y,w,h,adj:1}
+// a search that can't reach its goal is remembered for a few seconds, and each game tick has a budget,
+// so units that can't get somewhere (an iced-in harbour, a soldier boxed in at the shore) never slow the game
+const PFX = { fail: new Map(), spent: 0, t: -1 };
 function findPath(sx, sy, goal) {
-  const gen = ++PF.gen, h = PF.heap; h.length = 0;
   let s0x = Math.floor(sx), s0y = Math.floor(sy);
   s0x = clamp(s0x, 0, N - 1); s0y = clamp(s0y, 0, N - 1);
+  const now = G ? G.t : 0; if (PFX.t !== now) { PFX.t = now; PFX.spent = 0; }
+  const fk = (NAV ? 'n' : AIR ? 'a' : 'l') + PO + ':' + (s0y * N + s0x) + '>' + (goal.w ? goal.x + ',' + goal.y + ',' + goal.w + ',' + goal.h : goal.x + ',' + goal.y);
+  const fc = PFX.fail.get(fk);
+  if (fc && now - fc.t < 4) return fc.p.map(q => q.slice());
+  if (PFX.fail.size > 400) { for (const [k, v] of PFX.fail) if (now - v.t >= 4) PFX.fail.delete(k); if (PFX.fail.size > 400) PFX.fail.clear(); }
+  const cap = PFX.spent > 40000 ? 400 : 5000; // over budget this tick: only a short look
+  const gen = ++PF.gen, h = PF.heap; h.length = 0;
   const rect = goal.w ? goal : null;
   const gx = rect ? goal.x + goal.w / 2 - 0.5 : goal.x, gy = rect ? goal.y + goal.h / 2 - 0.5 : goal.y;
   const isGoal = (x, y) => rect
@@ -539,7 +573,7 @@ function findPath(sx, sy, goal) {
   PF.g[si] = 0; PF.stamp[si] = gen; PF.came[si] = -1;
   heapPush(h, si, hfn(s0x, s0y));
   let best = si, bestH = hfn(s0x, s0y), found = -1, exp = 0;
-  while (h.length && exp < 5000) {
+  while (h.length && exp < cap) {
     const [, cur] = heapPop(h);
     if (PF.cl[cur] === gen) continue;
     PF.cl[cur] = gen; exp++;
@@ -559,11 +593,14 @@ function findPath(sx, sy, goal) {
       heapPush(h, ni, ng + hfn(nx, ny));
     }
   }
+  PFX.spent += exp;
   let end = found >= 0 ? found : best;
   const pts = [];
   while (end !== -1 && end !== si) { pts.push([end % N + 0.5, ((end / N) | 0) + 0.5]); end = PF.came[end]; }
   pts.reverse();
-  return smoothPath(sx, sy, pts);
+  const res = smoothPath(sx, sy, pts);
+  if (found < 0 && res) PFX.fail.set(fk, { t: now, p: res.map(q => q.slice()) });
+  return res;
 }
 function losClear(ax, ay, bx, by) {
   const d = dist(ax, ay, bx, by), steps = Math.ceil(d * 3);
@@ -732,10 +769,12 @@ function exec(pid, c) {
       if (!ws.length || (d.ep || 0) > p.e || (d.after && !hasBuilt(pid, d.after))) return;
       if (c.t === 'tower' && towerFull(pid)) return;
       let x = Math.round(c.x), y = Math.round(c.y), bt = c.t;
-      if (d.bridge) { const bb = bridgeOK(bt, x, y) ? { t: bt, x, y } : bridgeAt(x, y); if (!bb) return; bt = bb.t; x = bb.x; y = bb.y; }
+      let bn = 0;
+      if (d.bridge) { const bb = bridgeSpot(bt, x, y); if (!bb) return; bt = bb.t; x = bb.x; y = bb.y; bn = bb.n; }
       else if (!canPlace(c.t, x, y, false)) return;
-      if (!pay(p, d.cost, 'build')) return;
+      if (!pay(p, d.bridge ? bridgeCost(bn) : d.cost, 'build')) return;
       const b = addBuilding(bt, pid, x, y, false);
+      if (d.bridge && bn > 10) b.btime = d.time * bn / 10;
       b.pn = G.pn = (G.pn || 0) + 1; // the order it was placed in: workers take placed buildings in this order
       if (!d.bridge) pushOut(b);
       for (const u of ws) {
@@ -967,16 +1006,29 @@ function groupMove(us, x, y, am, fm) {
     su.forEach((u, i) => moveTo(u, pts[i][0], pts[i][1], am));
     return;
   }
-  if (fm === 5) { // melee first (front rows are first in the list), ranged and siege behind
-    const order = { inf: 0, cav: 0, wrk: 1, rng: 2, sie: 3 };
-    const su = us.slice().sort((a, b) => (order[UT[a.t].role] - order[UT[b.t].role]) || perp(a.x, a.y) - perp(b.x, b.y));
-    su.forEach((u, i) => moveTo(u, pts[i][0], pts[i][1], am));
-    return;
+  // the toughest close fighters take the front places, then the rest, archers behind them, machines last;
+  // inside each band, places are matched sideways so the lines don't cross
+  const fwd = (px, py) => px * ax + py * ay;
+  const byF = pts.slice(0, us.length).sort((a, b) => fwd(b[0], b[1]) - fwd(a[0], a[1]));
+  const ranked = us.slice().sort((a, b) => (unitTier(a) - unitTier(b)) || (maxHp(b) - maxHp(a)));
+  let k = 0;
+  while (k < ranked.length) {
+    const t = unitTier(ranked[k]); let e = k; while (e < ranked.length && unitTier(ranked[e]) === t) e++;
+    const band = ranked.slice(k, e).sort((a, b) => perp(a.x, a.y) - perp(b.x, b.y));
+    const spots = byF.slice(k, e).sort((a, b) => perp(a[0], a[1]) - perp(b[0], b[1]));
+    band.forEach((u, i) => moveTo(u, spots[i][0], spots[i][1], am));
+    k = e;
   }
-  // assign by sorting both lists across the direction of travel to reduce crossing
-  const su = us.slice().sort((a, b) => perp(a.x, a.y) - perp(b.x, b.y));
-  const sp = pts.slice().sort((a, b) => perp(a[0], a[1]) - perp(b[0], b[1]));
-  su.forEach((u, i) => moveTo(u, sp[i][0], sp[i][1], am));
+  // on the march the archers and machines keep behind: nobody walks faster than the slowest close fighter
+  const melee = us.filter(u => unitTier(u) === 0);
+  if (melee.length && melee.length < us.length) { const v = Math.min(...melee.map(u => UT[u.t].spd)); for (const u of us) if (unitTier(u) >= 2) u.gsp = v; }
+}
+function unitTier(u) { // 0 close fighters, 1 workers and helpers, 2 shooters, 3 machines
+  const d = UT[u.t], r = d.role;
+  if (r === 'sie' || r === 'aa' || d.big && (d.rng || 0) > 2) return 3;
+  if (r === 'wrk' || d.heal || d.power || r === 'spy') return 1;
+  if ((d.rng || 0) > 2) return 2;
+  return 0;
 }
 function exploreNext(u) {
   for (let k = 0; k < 12; k++) {
@@ -992,6 +1044,7 @@ function resumeOrder(u) {
   return false;
 }
 function moveTo(u, x, y, am) {
+  u.gsp = null;
   const nv = NAV, po = PO, av = AIR; NAV = !!UT[u.t].naval; AIR = !!UT[u.t].air; PO = u.o;
   try { moveTo0(u, x, y, am); } finally { NAV = nv; PO = po; AIR = av; }
 }
@@ -1186,7 +1239,7 @@ function kill(e, src) {
   G.m.delete(e.id);
   G.deaths.push(e.id);
   FX.death(e);
-  if (e.k === 2) { setBlock(e, 0); if (e.t === 'farm') clearPlots(e); if (e.gar && e.gar.length && G.players[e.o] && G.players[e.o].alive) releaseGarrison(e, true); }
+  if (e.k === 2) { setBlock(e, 0); if (e.t === 'farm') clearPlots(e); if (e.resid && G.players[e.o] && G.players[e.o].alive) { e.gar = (e.gar || []).concat(Array(Math.min(e.resid, 50)).fill('wrk' + G.players[e.o].e)); e.resid = 0; } if (e.gar && e.gar.length && G.players[e.o] && G.players[e.o].alive) releaseGarrison(e, true); }
   const s = src && G.m.get(src), so = s && G.players[s.o] && s.o !== e.o ? G.players[s.o].stats : null, eo = G.players[e.o] ? G.players[e.o].stats : null;
   if (e.k === 2) { if (so) so.bk++; if (eo) eo.bl++; }
   else {
@@ -1218,6 +1271,7 @@ function step(dt) {
   seasonTick();
   aniTick(dt);
   spyTick(dt);
+  if ((G.rescT = (G.rescT || 0) - dt) <= 0) { G.rescT = 1; rescueStuck(); }
   for (let i = G.ents.length - 1; i >= 0; i--) {
     const e = G.ents[i]; if (!e || e.hp <= 0) continue;
     if (e.k === 1) { NAV = !!UT[e.t].naval; AIR = !!UT[e.t].air; PO = e.o; updUnit(e, dt); NAV = false; AIR = false; PO = -9; if (UT[e.t].role === 'wrk' || UT[e.t].role === 'fsh') { NAV = !!UT[e.t].naval; idleCheck(e, dt); NAV = false; } } else updBuilding(e, dt);
@@ -1326,7 +1380,8 @@ function updUnit(u, dt) {
     }
     case 'move': {
       const ox = u.x, oy = u.y;
-      const done = followPath(u, dt, d.spd);
+      const done = followPath(u, dt, u.gsp ? Math.min(d.spd, u.gsp) : d.spd);
+      if (done) u.gsp = null;
       if (u.amove) {
         u.scan -= dt;
         if (u.scan <= 0) {
@@ -1386,8 +1441,9 @@ function updUnit(u, dt) {
       if (!a || a.st === 'gone') { u.st = 'idle'; break; }
       if (a.st === 'dead') { if (UT[u.t].role === 'wrk' && G.res[a.rid] && G.res[a.rid].a > 0) startGather(u, a.rid, null); else u.st = 'idle'; break; }
       // hunters throw spears or shoot: they strike from a little way off, before the deer bolts
-      const reach = Math.max(2.8, (d.rng || 0) * 0.8), dd = dist(u.x, u.y, a.x, a.y);
-      if (dd <= reach) { faceTo(u, a.x, a.y); u.anim = 2; a.hp -= Math.max(15, (d.atk || 3) / (d.cd || 1) * 2) * dt; if (a.hp <= 0) killAnimal(a, u); break; }
+      const reach = Math.max(3.5, (d.rng || 0) * 0.8), dd = dist(u.x, u.y, a.x, a.y);
+      u.htT = (u.htT || 0) - dt;
+      if (dd <= reach) { faceTo(u, a.x, a.y); u.anim = 2; u.path = null; if (u.htT <= 0) { u.htT = 1; a.hp -= Math.max(20, (d.atk || 3) * 2.5); a.hurt = G.t; if (a.hp <= 0) killAnimal(a, u); } break; }
       u.repath = (u.repath || 0) - dt;
       if (!u.path || !u.path.length || u.repath <= 0) { u.repath = 1; u.path = findPath(u.x, u.y, { x: Math.floor(a.x), y: Math.floor(a.y), w: 1, h: 1 }); }
       const ox = u.x, oy = u.y; followPath(u, dt, d.spd); checkStuck(u, ox, oy, dt, () => { u.path = null; });
@@ -1469,7 +1525,7 @@ function updUnit(u, dt) {
         u.path = null; faceTo(u, b.x + b.s / 2, b.y + b.s / 2); u.anim = 3; u.act = 'build';
         const bd = BT[b.t];
         if (!b.done) {
-          const inc = dt / bd.time * (G.players[b.o] && G.players[b.o].ppl === 0 ? 1.3 : 1);
+          const inc = dt / (b.btime || bd.time) * (G.players[b.o] && G.players[b.o].ppl === 0 ? 1.3 : 1);
           b.prog = Math.min(1, b.prog + inc); b.lastProg = G.t;
           b.hp = Math.min(bd.hp, b.hp + bd.hp * inc);
           if (b.prog >= 1) { b.done = true; if (G.players[b.o] && G.players[b.o].stats) G.players[b.o].stats.built++; if (b.tiles) bridgeOpen(b); if (b.t === 'gate') gateOpen(b); updatePop(); FX.built(b); if (typeof UI !== 'undefined') UI.onBuilt(b); }
@@ -1493,6 +1549,9 @@ function updUnit(u, dt) {
   }
 }
 // workers living in a storehouse: income from nearby resources, more with more workers
+// a storehouse with 15 or more settled workers counts every delivery 20% higher
+const STORE_BONUS = 1.2;
+function dropMult(b) { return b && b.t === 'store' && b.gar && b.gar.length >= 15 ? STORE_BONUS : 1; }
 function garTier(n) { return n >= 15 ? 2 : n >= 5 ? 1 : 0; }
 // send a unit that just came out of a building to that building's rally point
 function toRally(b, u) {
@@ -1521,7 +1580,7 @@ function upgradeStore(b) {
   setBlock(b, 0);
   const done = (x, y, sz) => {
     b.t = 'tc'; b.s = sz; b.x = x; b.y = y; b.hp = BT.tc.hp; b.q = []; b.cd = 0; b.upFail = false;
-    setBlock(b, 3); pushOut(b); releaseGarrison(b); updatePop();
+    setBlock(b, 3); pushOut(b); b.resid = (b.resid || 0) + b.gar.length; b.gar = []; updatePop(); // the 50 settled workers live in the new main house for good
     FX.built(b);
     if (typeof UI !== 'undefined' && UI.onUpgrade) UI.onUpgrade(b);
     return true;
@@ -1529,7 +1588,7 @@ function upgradeStore(b) {
   // a 3x3 spot that keeps the storehouse's own ground: free tiles only, so no building, tree or deposit is touched
   for (const [dx, dy] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
     const x = b.x + dx, y = b.y + dy;
-    let ok = x >= 1 && y >= 1 && x + 3 <= N - 1 && y + 3 <= N - 1;
+    let ok = x >= 0 && y >= 0 && x + 3 <= N && y + 3 <= N;
     for (let j = y; ok && j < y + 3; j++) for (let i = x; i < x + 3; i++) if (G.blk[j * N + i] !== 0) { ok = false; break; }
     if (ok) return done(x, y, 3);
   }
@@ -1692,7 +1751,7 @@ function updGather(u, d, p, dt) {
     faceTo(u, cx, cy); u.anim = 3; u.act = u.fid != null ? 'farm' : (src.t === 'berry' ? 'food' : rtype);
     if (u.carry !== rtype) { u.carry = rtype; u.carryA = 0; }
     let rate = (u.fid != null ? GATHER.farm : GATHER[rtype]) * (1 + 0.08 * p.e) * (rtype === 'food' && p.ppl === 1 ? 1.15 : 1) * (src && src.t === 'fish' && p.ppl === 4 ? 1.25 : 1);
-    if ((u.bonusT = (u.bonusT || 0) - dt) <= 0) { u.bonusT = 2; u.bonus = G.ents.some(s2 => s2.k === 2 && s2.o === u.o && s2.t === 'store' && s2.gar && s2.gar.length >= 15 && edgeDist(u.x, u.y, s2) < 7) ? 1.2 : 1; }
+    if ((u.bonusT = (u.bonusT || 0) - dt) <= 0) { u.bonusT = 2; u.bonus = 1; } // the storehouse's 15-resident bonus now counts at delivery instead (STORE_BONUS)
     rate *= (u.bonus || 1) * gatMul(p);
     let amt = rate * dt;
     if (u.fid == null) { amt = Math.min(amt, src.a); src.a -= amt; G.resChanged.add(src.id); if (src.a <= 0.001) depleteRes(src); }
@@ -1703,7 +1762,7 @@ function updGather(u, d, p, dt) {
       // a storehouse built right against the deposit takes it in: every worker on that deposit stays and keeps working
       if (u.fid == null && src && !(dp && edgeDist(u.x, u.y, dp) < 1.05)) { const sd = dropBeside(src, u.o); if (sd) dp = sd; }
       if (dp && (edgeDist(u.x, u.y, dp) < 1.05 || (u.fid == null && src && dp === dropBeside(src, u.o)))) {
-        const a2 = Math.floor(u.carryA * 10) / 10; p.res[u.carry] += a2; addGath(p, u.carry, a2); u.carryA = 0; u.dropFx = G.t;
+        const a2 = Math.floor(u.carryA * 10 * dropMult(dp)) / 10; p.res[u.carry] += a2; addGath(p, u.carry, a2); u.carryA = 0; u.dropFx = G.t; u.dropB = dropMult(dp) > 1 ? G.t : 0;
         if (u.fid == null && src.a <= 0) { u.ph = 'to'; u.path = null; }
       } else { u.ph = 'ret'; u.path = null; u.repath = 0; }
     }
@@ -1712,8 +1771,8 @@ function updGather(u, d, p, dt) {
     if (!dp || dp.hp <= 0) { dp = nearestDrop(u); u.drop = dp ? dp.id : null; }
     if (!dp) { u.st = 'idle'; return; }
     if (edgeDist(u.x, u.y, dp) < 0.85) {
-      const amt = Math.floor(u.carryA * 10) / 10;
-      p.res[u.carry] += amt; addGath(p, u.carry, amt);
+      const amt = Math.floor(u.carryA * 10 * dropMult(dp)) / 10;
+      p.res[u.carry] += amt; addGath(p, u.carry, amt); u.dropB = dropMult(dp) > 1 ? G.t : 0;
       u.carryA = 0; u.ph = 'to'; u.path = null; u.drop = null; u.repath = 0;
       if (u.fid == null && (!src || src.a <= 0)) {
         const nr = src ? nextRes(u, src) : null;
@@ -1748,7 +1807,7 @@ function updBuilding(b, dt) {
       while (want > 0.001) {
         const r = nearestRes(cx, cy, null, 7, b.o); if (!r) break;
         const take = Math.min(want, r.a); r.a -= take; want -= take;
-        p.res[RT[r.t].r] += take; addGath(p, RT[r.t].r, take); G.resChanged.add(r.id);
+        const got = take * dropMult(b); p.res[RT[r.t].r] += got; addGath(p, RT[r.t].r, got); G.resChanged.add(r.id);
         if (r.a <= 0.001) depleteRes(r);
       }
       if (b.upFail && b.gar.length >= 50) upgradeStore(b);
@@ -1757,7 +1816,7 @@ function updBuilding(b, dt) {
   if (b.q.length) {
     const key = b.q[0];
     if (p.pop + UT[key].pop <= p.cap) {
-      b.qt -= dt;
+      b.qt -= dt * (b.resid && UT[key].role === 'wrk' ? 2 : 1); // residents help: workers come out twice as fast
       if (b.qt <= 0) {
         b.q.shift();
         NAV = !!UT[key].naval; AIR = !!UT[key].air; PO = b.o; const sp = freeSpotNear(b.x + b.s / 2, b.y + b.s / 2, b.s / 2 + 0.8); NAV = false; AIR = false; PO = -9;
@@ -1841,7 +1900,7 @@ const FX = {
   death(e) {
     const [x, y] = entCenter(e);
     if (e.k === 2) { for (let i = 0; i < 24; i++) this.add({ k: 'smoke', x: x + (Math.random() - 0.5) * e.s, y: y + (Math.random() - 0.5) * e.s, h: Math.random() * 20, t: 0, d: 1.5 + Math.random() }); this.add({ k: 'rubble', x, y, s: e.s, t: 0, d: 12 }); SND.play('crash', x, y); }
-    else { this.add({ k: 'corpse', x, y, o: e.o, big: UT[e.t].big, t: 0, d: 6, f: e.f }); if (UT[e.t].big) this.boom(x, y, 'cannon'); }
+    else { this.add({ k: 'corpse', x, y, o: e.o, big: UT[e.t].big, t: 0, d: 6, f: e.f, u: e.t }); if (UT[e.t].big) this.boom(x, y, 'cannon'); }
   },
   boom(x, y, kind) {
     const n = kind === 'rock' ? 8 : 14;
@@ -1866,7 +1925,7 @@ const FX = {
   },
 };
 
-// ---- synthesized sound effects (all generated in the browser) ----
+// ---- synthesized sound effects and voices (all generated in the browser, no sound files) ----
 const SND = {
   ctx: null, on: true, vol: 0.8, last: {}, master: null, noiseBuf: null, amb: null,
   init() {
@@ -1882,8 +1941,9 @@ const SND = {
       if (this.ctx.state === 'suspended') this.ctx.resume();
       this.ambient();
     } catch (e) { this.ctx = null; }
+    this.ttsWarm();
   },
-  setVol(v) { this.vol = v; this.on = v > 0; if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); },
+  setVol(v) { this.vol = v; this.on = v > 0; if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); if (!this.on) this.hush(); },
   // pan and volume from the position on screen
   place(x, y) {
     if (x == null || typeof R === 'undefined' || !R.W) return { v: 1, p: 0 };
@@ -1897,17 +1957,36 @@ const SND = {
     if (c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = pan; g.connect(p); p.connect(this.master); } else g.connect(this.master);
     return g;
   },
-  noise(t0, dur, vol, type, f, q, dst, f2) {
+  // filtered noise burst; att = attack time (default 5 ms)
+  noise(t0, dur, vol, type, f, q, dst, f2, att) {
     const c = this.ctx, s = c.createBufferSource(); s.buffer = this.noiseBuf; s.playbackRate.value = 0.8 + Math.random() * 0.4;
     const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t0); if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t0 + dur); fl.Q.value = q || 1;
-    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    s.connect(fl); fl.connect(g); g.connect(dst); s.start(t0, Math.random()); s.stop(t0 + dur + 0.05);
+    const a = Math.min(att || 0.005, dur * 0.5);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + a); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    s.connect(fl); fl.connect(g); g.connect(dst); s.start(t0, Math.random() * Math.max(0, 1.1 - dur)); s.stop(t0 + dur + 0.05);
   },
   tone(t0, dur, f1, f2, type, vol, dst, attack) {
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
     o.type = type; o.frequency.setValueAtTime(f1, t0); if (f2 && f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t0 + dur);
     g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + (attack || 0.005)); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     o.connect(g); g.connect(dst); o.start(t0); o.stop(t0 + dur + 0.05);
+  },
+  // a struck body: a few decaying partials (ratios r, each quieter and shorter than the last)
+  strike(t0, f, rs, dur, vol, dst) { rs.forEach((r, i) => this.tone(t0, dur / (1 + i * 0.7), f * r * (0.99 + Math.random() * 0.02), f * r * 0.995, 'sine', vol / (1 + i * 1.3), dst, 0.002)); },
+  // a horn blast: buzzy tone through a soft filter, slow attack, small vibrato
+  horn(t0, dur, f, vol, dst, bright) {
+    const c = this.ctx, fl = c.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.setValueAtTime(bright * 0.5, t0); fl.frequency.linearRampToValueAtTime(bright, t0 + 0.12); fl.frequency.linearRampToValueAtTime(bright * 0.6, t0 + dur); fl.Q.value = 2; fl.connect(dst);
+    [1, 1.004, 1.5].forEach((m, i) => {
+      const o = c.createOscillator(), g = c.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f * m * 0.97, t0); o.frequency.linearRampToValueAtTime(f * m, t0 + 0.08);
+      const v = i === 2 ? vol * 0.25 : vol * 0.5;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(v, t0 + 0.07); g.gain.setValueAtTime(v, t0 + dur - 0.12); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(fl); o.start(t0); o.stop(t0 + dur + 0.05);
+    });
+  },
+  splash(t0, vol, dst) { this.noise(t0, 0.45, vol, 'lowpass', 1600, 0.8, dst, 300, 0.04); this.noise(t0 + 0.05, 0.25, vol * 0.4, 'bandpass', 3200, 1.5, dst, 1500, 0.02); },
+  creak(t0, vol, dst) { // old timber: a few rough, wandering low tones
+    for (let i = 0; i < 3; i++) { const f = 70 + Math.random() * 60, s = t0 + i * (0.05 + Math.random() * 0.06); this.tone(s, 0.09, f, f * (0.8 + Math.random() * 0.5), 'sawtooth', vol * 0.25, dst, 0.01); }
+    this.noise(t0, 0.2, vol * 0.25, 'bandpass', 700, 4, dst, 500, 0.03);
   },
   ambient() {
     if (this.amb || !this.ctx) return;
@@ -1919,12 +1998,18 @@ const SND = {
     const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 0.07; lg.gain.value = 0.012; lfo.connect(lg); lg.connect(g.gain); lfo.start();
     s.connect(fl); fl.connect(g); g.connect(this.master); s.start();
     this.amb = { s, g };
-    // birds now and then
+    // birds now and then: quick gliding chirps, each bird with its own song
     const bird = () => {
       if (!this.ctx) return;
       if (this.on && typeof MODE !== 'undefined' && MODE !== 'demo' && Math.random() < 0.7) {
-        const t0 = c.currentTime + 0.05, dst = this.out(0.05, (Math.random() - 0.5) * 1.4), n = 2 + Math.floor(Math.random() * 4), f = 2400 + Math.random() * 1800;
-        for (let i = 0; i < n; i++) this.tone(t0 + i * 0.11, 0.08, f * (1 + Math.random() * 0.15), f * 1.4, 'sine', 0.5, dst, 0.01);
+        const t0 = c.currentTime + 0.05, dst = this.out(0.045, (Math.random() - 0.5) * 1.4), n = 2 + Math.floor(Math.random() * 4), f = 2300 + Math.random() * 1800, up = Math.random() < 0.5;
+        let t = t0;
+        for (let i = 0; i < n; i++) {
+          const d = 0.045 + Math.random() * 0.05, ff = f * (1 + (Math.random() - 0.5) * 0.12);
+          this.tone(t, d, up ? ff * 0.8 : ff * 1.25, up ? ff * 1.25 : ff * 0.8, 'sine', 0.5, dst, 0.008);
+          t += d + 0.03 + Math.random() * 0.06;
+        }
+        if (Math.random() < 0.4) this.tone(t + 0.05, 0.22, f * 0.9, f * 0.7, 'sine', 0.35, dst, 0.02); // a longer closing note
       }
       setTimeout(bird, 5000 + Math.random() * 9000);
     };
@@ -1932,41 +2017,381 @@ const SND = {
   },
   play(kind, x, y) {
     if (!this.on || !this.ctx || this.ctx.state !== 'running') return;
-    const c = this.ctx, now = c.currentTime;
-    const gap = { chop: 0.05, mine: 0.05, hammer: 0.05, clash: 0.04, arrow: 0.04, gun: 0.04, step: 0.1 }[kind] || 0.08;
+    const c = this.ctx, now = c.currentTime, rnd = (a, b) => a + Math.random() * (b - a);
+    const gap = { chop: 0.05, mine: 0.16, mineg: 0.22, hammer: 0.05, clash: 0.04, arrow: 0.04, gun: 0.04, step: 0.1, forage: 0.06 }[kind] || 0.08;
     if (this.last[kind] && now - this.last[kind] < gap) return;
     const pl = this.place(x, y);
     if (pl.v < 0.05) return;
     this.last[kind] = now;
     const t = now + 0.005, o = this.out(pl.v, pl.p);
     switch (kind) {
-      case 'click': this.tone(t, 0.05, 1400, 900, 'triangle', 0.12, o); break;
-      case 'select': this.tone(t, 0.06, 660, 660, 'triangle', 0.16, o); this.tone(t + 0.06, 0.08, 990, 990, 'triangle', 0.13, o); break;
-      case 'order': this.tone(t, 0.05, 880, 880, 'square', 0.05, o); this.tone(t + 0.05, 0.09, 587, 587, 'triangle', 0.14, o); break;
-      case 'chop': this.noise(t, 0.09, 0.5, 'bandpass', 1300, 2, o); this.tone(t, 0.12, 190, 120, 'triangle', 0.35, o); break;
-      case 'mine': this.noise(t, 0.05, 0.4, 'highpass', 3000, 1, o); [2100, 3170, 4430].forEach((f, i) => this.tone(t, 0.22 - i * 0.05, f, f * 0.98, 'sine', 0.12 / (i + 1), o)); break;
-      case 'hammer': this.tone(t, 0.08, 260, 140, 'triangle', 0.4, o); this.noise(t, 0.04, 0.35, 'bandpass', 2400, 3, o); break;
-      case 'forage': this.noise(t, 0.12, 0.12, 'bandpass', 3500, 1.5, o); break;
-      case 'clash': this.noise(t, 0.06, 0.35, 'highpass', 2500, 1, o); [1850, 2770, 3990, 5210].forEach((f, i) => this.tone(t, 0.3 - i * 0.05, f * (0.97 + Math.random() * 0.06), f, 'sine', 0.09, o)); break;
-      case 'arrow': this.noise(t, 0.18, 0.18, 'bandpass', 2600, 4, o, 900); break;
-      case 'sling': this.noise(t, 0.12, 0.15, 'bandpass', 1200, 3, o, 500); break;
-      case 'gun': this.noise(t, 0.22, 0.7, 'lowpass', 2800, 0.7, o, 300); this.tone(t, 0.08, 160, 60, 'square', 0.15, o); break;
-      case 'laser': this.tone(t, 0.18, 1800, 300, 'sawtooth', 0.12, o); this.tone(t, 0.18, 1810, 310, 'square', 0.05, o); break;
-      case 'catapult': this.noise(t, 0.25, 0.3, 'lowpass', 600, 1, o, 150); this.tone(t, 0.15, 120, 70, 'triangle', 0.3, o); break;
-      case 'cannon': case 'boom': this.noise(t, 0.9, 0.9, 'lowpass', 900, 0.7, o, 80); this.tone(t, 0.5, 90, 35, 'sine', 0.7, o); break;
-      case 'rocket': this.noise(t, 0.6, 0.35, 'bandpass', 900, 0.8, o, 2600); break;
-      case 'crash': this.noise(t, 1.4, 0.8, 'lowpass', 700, 0.7, o, 100); for (let i = 0; i < 5; i++) this.noise(t + 0.1 + Math.random() * 0.6, 0.12, 0.25, 'bandpass', 600 + Math.random() * 900, 2, o); break;
-      case 'built': [392, 523, 659].forEach((f, i) => this.tone(t + i * 0.08, 0.5, f, f, 'triangle', 0.14, o, 0.02)); this.tone(t + 0.24, 0.7, 784, 784, 'triangle', 0.12, o, 0.02); break;
-      case 'trained': this.tone(t, 0.16, 440, 440, 'sawtooth', 0.05, o, 0.02); this.tone(t + 0.12, 0.22, 587, 587, 'sawtooth', 0.05, o, 0.02); break;
+      case 'click': this.tone(t, 0.04, 1500, 1000, 'triangle', 0.1, o); this.noise(t, 0.015, 0.06, 'highpass', 4000, 1, o); break;
+      case 'select': this.tone(t, 0.06, 660, 660, 'triangle', 0.14, o); this.tone(t + 0.06, 0.08, 990, 990, 'triangle', 0.11, o); break;
+      case 'order': this.tone(t, 0.04, 880, 860, 'triangle', 0.09, o); this.tone(t + 0.045, 0.08, 587, 580, 'triangle', 0.12, o); break;
+      case 'chop': { // axe into wood: a bite, then the trunk's hollow knock
+        this.noise(t, 0.016, 0.4, 'bandpass', 2600, 1, o);
+        this.noise(t, 0.07, 0.45, 'bandpass', rnd(600, 900), 3, o, 400);
+        const f = rnd(170, 250); this.tone(t, 0.14, f, f * 0.92, 'sine', 0.38, o, 0.002); this.tone(t, 0.06, f * 2.3, f * 2.1, 'sine', 0.12, o, 0.002);
+        if (Math.random() < 0.25) this.noise(t + 0.05, 0.08, 0.06, 'highpass', 3500, 1, o); // a chip flies off
+        break;
+      }
+      case 'mine': { // pick on rock (stone, iron): a dull click, a short low ring, a few falling grains; quieter than before
+        this.noise(t, 0.012, 0.22, 'bandpass', 2400, 1, o);
+        this.noise(t, 0.05, 0.16, 'bandpass', rnd(900, 1300), 1.2, o);
+        this.strike(t, rnd(1100, 1400), [1, 1.47, 2.09], 0.07, 0.04, o);
+        this.tone(t, 0.07, 130, 85, 'triangle', 0.16, o, 0.002);
+        if (Math.random() < 0.5) this.noise(t + rnd(0.05, 0.28), 0.02, rnd(0.02, 0.04), 'bandpass', rnd(1800, 2600), 1, o);
+        break;
+      }
+      case 'mineg': { // pick on gold ore: soft and low, no sharp ring
+        this.noise(t, 0.014, 0.1, 'lowpass', 1800, 0.7, o);
+        this.tone(t, 0.09, rnd(420, 520), 380, 'sine', 0.06, o, 0.003);
+        this.tone(t, 0.07, 120, 85, 'triangle', 0.12, o, 0.002);
+        break;
+      }
+      case 'hammer': { // hammer on a beam: knock and a little click
+        const f = rnd(400, 520); this.tone(t, 0.055, f, f * 0.82, 'triangle', 0.32, o, 0.002);
+        this.tone(t, 0.1, rnd(170, 210), 150, 'sine', 0.3, o, 0.002);
+        this.noise(t, 0.012, 0.28, 'highpass', 3500, 1, o);
+        break;
+      }
+      case 'forage': for (let i = 0; i < 3; i++) this.noise(t + i * rnd(0.03, 0.07), rnd(0.05, 0.09), rnd(0.05, 0.1), 'bandpass', rnd(3000, 5000), 1, o); break;
+      case 'clash': { // blade on blade: bright inharmonic ring and a scrape; now and then a shield takes the blow
+        this.noise(t, 0.05, 0.3, 'highpass', 3000, 1, o);
+        this.strike(t, rnd(700, 1100), [1, 2.76, 5.4, 8.93], 0.42, 0.14, o);
+        if (Math.random() < 0.35) { this.tone(t + 0.01, 0.1, rnd(120, 160), 85, 'triangle', 0.3, o, 0.002); this.noise(t + 0.01, 0.08, 0.25, 'lowpass', 700, 1, o); }
+        break;
+      }
+      case 'arrow': // the string's twang, then the shaft hissing away
+        this.tone(t, 0.07, rnd(190, 230), 170, 'triangle', 0.07, o, 0.002);
+        this.noise(t + 0.01, 0.24, 0.09, 'bandpass', 2200, 3, o, 700, 0.04);
+        break;
+      case 'sling': this.noise(t, 0.18, 0.1, 'bandpass', 500, 2, o, 1300, 0.08); this.noise(t + 0.15, 0.12, 0.12, 'bandpass', 1500, 3, o, 600, 0.02); break;
+      case 'gun': // crack, body, and a short echo
+        this.noise(t, 0.035, 0.55, 'highpass', 1500, 0.7, o);
+        this.noise(t, 0.3, 0.55, 'lowpass', 2200, 0.7, o, 250);
+        this.tone(t, 0.12, 120, 50, 'sine', 0.35, o, 0.002);
+        this.noise(t + 0.18, 0.4, 0.1, 'lowpass', 800, 0.7, o, 200, 0.03);
+        break;
+      case 'laser': this.tone(t, 0.18, 1800, 300, 'sawtooth', 0.11, o); this.tone(t, 0.18, 1810, 310, 'square', 0.04, o); break;
+      case 'catapult': // the arm's creak and thump, the stone whooshing off
+        this.creak(t, 0.5, o);
+        this.tone(t + 0.12, 0.15, 110, 65, 'triangle', 0.32, o, 0.003); this.noise(t + 0.12, 0.12, 0.3, 'lowpass', 500, 1, o);
+        this.noise(t + 0.15, 0.4, 0.14, 'bandpass', 650, 2, o, 250, 0.06);
+        break;
+      case 'cannon': case 'boom': { // deep blast, long rumble, a far echo; an explosion also throws debris
+        this.noise(t, 0.05, 0.5, 'bandpass', 1200, 0.8, o);
+        this.tone(t, 0.7, 70, 28, 'sine', 0.85, o, 0.004);
+        this.noise(t, 1.2, 0.8, 'lowpass', 600, 0.7, o, 60, 0.008);
+        this.noise(t + 0.35, 0.9, 0.18, 'lowpass', 320, 0.7, o, 80, 0.05);
+        if (kind === 'boom') for (let i = 0; i < 4; i++) this.noise(t + rnd(0.15, 0.7), 0.04, rnd(0.06, 0.14), 'bandpass', rnd(900, 2500), 2, o);
+        break;
+      }
+      case 'rocket': this.noise(t, 0.6, 0.32, 'bandpass', 900, 0.8, o, 2600, 0.03); for (let i = 0; i < 4; i++) this.noise(t + rnd(0, 0.5), 0.02, 0.08, 'highpass', 3000, 1, o); break;
+      case 'crash': { // a building comes down: rumble, cracking beams, falling pieces, settling dust
+        this.noise(t, 1.5, 0.8, 'lowpass', 420, 0.7, o, 70, 0.02);
+        for (let i = 0; i < 6; i++) this.noise(t + rnd(0, 0.8), rnd(0.03, 0.06), rnd(0.15, 0.3), 'bandpass', rnd(1500, 3000), 2, o);
+        for (let i = 0; i < 4; i++) { const s = t + rnd(0.2, 1.1), f = rnd(90, 200); this.tone(s, 0.12, f, f * 0.7, 'triangle', rnd(0.15, 0.3), o, 0.002); }
+        this.noise(t + 0.4, 1.0, 0.07, 'lowpass', 2500, 0.7, o, 900, 0.3);
+        break;
+      }
+      case 'built': // the last two knocks, then a small bell
+        this.tone(t, 0.06, 470, 390, 'triangle', 0.18, o, 0.002); this.tone(t, 0.1, 190, 150, 'sine', 0.16, o, 0.002);
+        this.tone(t + 0.17, 0.06, 450, 370, 'triangle', 0.2, o, 0.002); this.tone(t + 0.17, 0.1, 180, 145, 'sine', 0.18, o, 0.002);
+        this.strike(t + 0.36, 880, [1, 2.0, 2.76, 5.4], 1.2, 0.08, o);
+        break;
+      case 'trained': // machines and others with no voice: a solid clunk and a short two-note call
+        this.tone(t, 0.1, 160, 90, 'triangle', 0.12, o, 0.002); this.noise(t, 0.05, 0.07, 'lowpass', 900, 1, o);
+        this.tone(t + 0.1, 0.14, 392, 392, 'triangle', 0.05, o, 0.02); this.tone(t + 0.22, 0.2, 523, 523, 'triangle', 0.045, o, 0.02);
+        break;
+      case 'motor': { // an engine starting up
+        const fl = c.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 500; fl.connect(o);
+        this.tone(t, 0.5, 45, 85, 'sawtooth', 0.18, fl, 0.05); this.tone(t, 0.5, 47, 88, 'square', 0.07, fl, 0.05);
+        this.noise(t, 0.45, 0.1, 'bandpass', 400, 1, o, 900, 0.05);
+        break;
+      }
+      case 'creak': this.creak(t, 0.7, o); this.tone(t + 0.15, 0.1, 140, 100, 'triangle', 0.15, o, 0.002); break;
+      case 'ship': this.creak(t, 0.5, o); this.splash(t + 0.05, 0.25, o); break;
+      case 'shipout': this.horn(t, 0.7, 147, 0.16, o, 900); this.splash(t + 0.1, 0.3, o); break;
+      case 'steamer': this.horn(t, 0.8, 110, 0.17, o, 600); this.horn(t, 0.8, 139, 0.1, o, 600); this.splash(t + 0.1, 0.2, o); break;
       case 'epoch': {
         const fl = c.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.setValueAtTime(800, t); fl.frequency.linearRampToValueAtTime(3500, t + 0.8); fl.connect(o);
         [[262, 0], [330, 0.18], [392, 0.36], [523, 0.54], [392, 0.54], [659, 0.54]].forEach(([f, d]) => { this.tone(t + d, d === 0.54 ? 1.6 : 0.4, f, f, 'sawtooth', 0.09, fl, 0.03); this.tone(t + d, d === 0.54 ? 1.6 : 0.4, f * 1.005, f * 1.005, 'sawtooth', 0.05, fl, 0.03); });
         this.noise(t + 0.54, 1.2, 0.15, 'lowpass', 400, 0.7, o, 60);
         break;
       }
-      case 'alert': for (let i = 0; i < 2; i++) { this.tone(t + i * 0.45, 0.38, 220, 220, 'sawtooth', 0.12, o, 0.04); this.tone(t + i * 0.45, 0.38, 330, 330, 'sawtooth', 0.07, o, 0.04); } break;
+      case 'alert': this.horn(t, 0.5, 147, 0.14, o, 1100); this.horn(t + 0.6, 0.75, 147, 0.14, o, 1100); this.horn(t + 0.6, 0.75, 220, 0.08, o, 1100); break; // a war horn, twice
       case 'victory': [523, 659, 784, 1046].forEach((f, i) => this.tone(t + i * 0.2, 0.9, f, f, 'triangle', 0.16, o, 0.02)); break;
       case 'defeat': [392, 349, 311, 262].forEach((f, i) => this.tone(t + i * 0.3, 0.8, f, f, 'triangle', 0.14, o, 0.02)); break;
     }
   },
+
+  // ---------- voices: the people speak a tongue made up for this game ----------
+  // Each situation has its own short phrases. Gather phrases name the resource.
+  LANG: {
+    out: ['Ubaru!', 'Zoka, zoka!', 'Elumbe!', 'Teyo nambi!', 'Noru dembi!', 'Ompa ruli!'],  // a worker comes out of the house
+    gat: ['Gorum', 'Pakuli', 'Tenna', 'Ubi,'],                                           // "go gather" + the resource word
+    res: { wood: 'vrena', stone: 'grumak', gold: 'ilzi', iron: 'tumrak', food: 'pulima', fish: 'sulvanu', hunt: 'brokka' },
+    gatX: ['Hunsa, hunsa!', 'Pakuli!', 'Gorum, ubi!'],                                  // gather, no resource named
+    bld: ['Dirama!', 'Bazzo kel!', 'Tokora!', 'Kuzzu dirama!', 'Remba toki!'],          // sent to build or repair
+    mov: ['Ubi.', 'Ezzu!', 'Vandu!', 'Ubi, vandu!'],                                    // a worker sent somewhere
+    aOut: ['Darrum!', 'Grak tuvo!', 'Ekka voran!'],                                     // a soldier is ready
+    aMov: ['Hurrum!', 'Vok!', 'Brann ezzu!'],                                           // soldiers move
+    aAtk: ['Drakka!', 'Tarak zun!', 'Hadum!', 'Krazzo!'],                               // soldiers attack
+    hOut: ['Ormanda tek!'], hMov: ['Ormu vandu.', 'Ormanda!'], hAtk: ['Ormanda krazzo!', 'Tarak, ormu!'], // the hero
+    pri: ['Omma selu.', 'Selu ilu.'],                                                   // priests and prophets
+  },
+  VGAP: 1500, vT: -1e9, vPri: 0, vMode: 'auto', ttsBad: 0, ttsU: null, ttsV: null, ttsList: null, vNode: null, picks: {}, armT: -1e9,
+  now() { return typeof performance !== 'undefined' ? performance.now() : Date.now(); },
+  // who is speaking: w worker, r robot worker, s soldier, h hero, p priest, x spy (silent), n ship, m machine
+  klass(u) {
+    const d = typeof UT !== 'undefined' && u && UT[u.t]; if (!d) return 'm';
+    const ro = d.role;
+    if (d.naval) return 'n';
+    if (d.air || ro === 'sie' || ro === 'aa' || ((ro === 'cav' || ro === 'har') && d.e >= 4)) return 'm';
+    if (ro === 'wrk') return d.e >= 5 ? 'r' : 'w';
+    if (ro === 'hro') return 'h';
+    if (ro === 'prs' || ro === 'prp') return 'p';
+    if (ro === 'spy') return 'x';
+    return 's';
+  },
+  // a voice of its own for every unit, the same each time it speaks
+  speaker(u, k) {
+    let h = ((u && u.id || 0) * 2654435761) >>> 0; const r = () => { h = (h * 1103515245 + 12345) >>> 0; return (h >>> 8) / 16777216; };
+    r();
+    if (k === 'h') return { f0: 80 + r() * 10, fs: 0.92, rate: 0.85, tp: 0.45, tr: 0.85, br: 0.03, gain: 1.6 };
+    if (k === 's') return { f0: 95 + r() * 35, fs: 0.96 + r() * 0.08, rate: 1.1, tp: 0.6 + r() * 0.3, tr: 1.15 + r() * 0.1, br: 0.04, gain: 1.15 };
+    if (k === 'p') return { f0: 115 + r() * 20, fs: 1.0, rate: 0.85, tp: 0.8, tr: 0.85, br: 0.08 };
+    if (k === 'r') return { f0: 120, fs: 1.05, rate: 1.15, tp: 1, tr: 1.2, br: 0, robot: 1 };
+    const hi = r() < 0.4; // some higher, some lower voices
+    return hi ? { f0: 175 + r() * 60, fs: 1.12 + r() * 0.08, rate: 1 + r() * 0.2, tp: 1.25 + r() * 0.35, tr: 1.0 + r() * 0.25, br: 0.05 + r() * 0.05 }
+      : { f0: 105 + r() * 40, fs: 1.0 + r() * 0.07, rate: 0.95 + r() * 0.2, tp: 0.75 + r() * 0.3, tr: 0.95 + r() * 0.25, br: 0.03 + r() * 0.04 };
+  },
+  pick(key, list) { let i = Math.floor(Math.random() * list.length); if (list.length > 1 && i === this.picks[key]) i = (i + 1) % list.length; this.picks[key] = i; return list[i]; },
+  phrase(sit, k, res) {
+    const L = this.LANG;
+    if (k === 'p') return this.pick('p', L.pri);
+    if (sit === 'out') return k === 'h' ? this.pick('ho', L.hOut) : k === 's' ? this.pick('ao', L.aOut) : this.pick('o', L.out);
+    if (sit === 'gat') { if (res && L.res[res] && Math.random() < 0.75) return this.pick('g', L.gat) + ' ' + L.res[res] + '!'; return this.pick('gx', L.gatX); }
+    if (sit === 'bld') return this.pick('b', L.bld);
+    if (sit === 'atk') return k === 'h' ? this.pick('ha', L.hAtk) : this.pick('aa', L.aAtk);
+    return k === 'h' ? this.pick('hm', L.hMov) : k === 's' ? this.pick('am', L.aMov) : this.pick('m', L.mov);
+  },
+  // an order the local player just gave: the first unit answers in its own voice; true if something was heard
+  ack(c) {
+    try {
+      if (!c || !Array.isArray(c.u) || !c.u.length || typeof G === 'undefined' || !G || !G.m || typeof R === 'undefined') return false;
+      const us = c.u.map(id => G.m.get(id)).filter(e => e && e.k === 1 && e.o === R.pid); if (!us.length) return false;
+      const a = c.a;
+      let sit = null, res = null;
+      if (a === 'ga') { const r = G.res && G.res[c.r]; res = r && RT[r.t] ? (RT[r.t].water ? 'fish' : RT[r.t].r) : null; sit = 'gat'; }
+      else if (a === 'gf') { sit = 'gat'; res = 'food'; }
+      else if (a === 'hunt') { sit = 'gat'; res = 'hunt'; }
+      else if (a === 'wk') sit = 'gat';
+      else if (a === 'bd' || a === 'bw' || a === 'hb') sit = 'bld';
+      else if (a === 'at' || a === 'cl') sit = 'atk';
+      else if (a === 'mv' || a === 'gar' || a === 'bo' || a === 'hl' || a === 'ex') sit = 'mov';
+      if (!sit) return false;
+      // gathering and building are worker words: the first worker answers; otherwise the hero if there is one
+      let u = sit === 'gat' || sit === 'bld' ? us.find(e => { const k = this.klass(e); return k === 'w' || k === 'r'; }) : null;
+      if (!u) u = us.find(e => this.klass(e) === 'h') || us.find(e => this.klass(e) !== 'x') || us[0];
+      const k = this.klass(u);
+      if (k === 'x') return false; // spies keep quiet
+      if (k === 'n' || k === 'm') {
+        if (this.now() - this.armT < 2500) return false; this.armT = this.now();
+        const e = UT[u.t].e;
+        this.play(k === 'n' ? (UT[u.t].role === 'fsh' && sit === 'gat' ? 'ship' : e >= 4 ? 'motor' : 'ship') : e >= 4 ? 'motor' : 'creak', u.x, u.y);
+        return true;
+      }
+      if (k === 's' || k === 'h' || k === 'p') { // soldiers speak more sparsely
+        if (this.now() - this.armT < 3500) return false;
+        const ok = this.say(this.phrase(sit, k, res), this.speaker(u, k), 2, u.x, u.y); if (ok) this.armT = this.now(); return ok;
+      }
+      return this.say(this.phrase(sit, k, res), this.speaker(u, k), 2, u.x, u.y);
+    } catch (e) { return false; }
+  },
+  // a unit of the local player is ready
+  trained(u) {
+    try {
+      const k = this.klass(u);
+      if (k === 'w' || k === 'r' || k === 'h' || k === 's' || k === 'p') { this.say(this.phrase('out', k), this.speaker(u, k), 1, u.x, u.y); return; } // no beep when the voice must wait
+      if (k === 'n') { this.play(UT[u.t].e >= 3 ? 'steamer' : 'shipout', u.x, u.y); return; }
+      if (k === 'm' && UT[u.t].e >= 4) { this.play('motor', u.x, u.y); return; }
+      this.play('trained', u.x, u.y);
+    } catch (e) { }
+  },
+  // speak one phrase: one at a time, at most one every 1.5 s; an order may cut a "ready" phrase short
+  say(text, sp, pri, x, y) {
+    if (!this.on || !(this.vol > 0) || !text || this.vMode === 'off') return false;
+    if (typeof MODE !== 'undefined' && MODE === 'demo') return false;
+    const now = this.now(), since = now - this.vT;
+    if (since < this.VGAP && !(pri > this.vPri && since > 300)) return false;
+    let pan = 0; try { pan = this.place(x, y).p; } catch (e) { }
+    const robot = sp.robot;
+    let ok = false;
+    if (!robot && this.vMode !== 'babble' && this.ttsVoice()) ok = this.speakTTS(text, sp, pan);
+    if (!ok) { this.hush(); ok = this.babble(text, sp, pan) > 0; }
+    if (ok) { this.vT = now; this.vPri = pri; }
+    return ok;
+  },
+  hush() {
+    try { if (this.ttsU && typeof speechSynthesis !== 'undefined') { this.ttsU = null; speechSynthesis.cancel(); } } catch (e) { }
+    const n = this.vNode; this.vNode = null;
+    if (n && this.ctx) { try { const t = this.ctx.currentTime; n.g.gain.cancelScheduledValues(t); n.g.gain.setValueAtTime(n.g.gain.value, t); n.g.gain.linearRampToValueAtTime(0, t + 0.04); n.src.forEach(s => s.stop(t + 0.06)); } catch (e) { } }
+  },
+  // ---- (a) the browser's own speech, reading the made-up words ----
+  ttsWarm() {
+    try { if (typeof speechSynthesis === 'undefined' || this.ttsList) return; const f = () => { this.ttsList = null; this.ttsVoice(); }; if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', f); speechSynthesis.getVoices(); } catch (e) { }
+  },
+  ttsVoice() {
+    try {
+      if (this.vMode === 'babble' || this.ttsBad >= 2 || typeof speechSynthesis === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined') return null;
+      if (this.ttsList && this.ttsList.length) return this.ttsList[0];
+      const vs = speechSynthesis.getVoices() || []; if (!vs.length) return null;
+      // languages that read Latin letters the way they are written; Italian first
+      const pref = ['it', 'es', 'pt', 'ro', 'hr', 'id', 'pl', 'de', 'en'];
+      for (const l of pref) {
+        const m = vs.filter(v => v && v.lang && v.lang.toLowerCase().replace('_', '-').split('-')[0] === l);
+        if (m.length) { m.sort((a, b) => (b.localService ? 1 : 0) - (a.localService ? 1 : 0)); this.ttsList = m; return m[0]; }
+      }
+      this.ttsList = [vs.find(v => v.default) || vs[0]]; return this.ttsList[0];
+    } catch (e) { return null; }
+  },
+  speakTTS(text, sp, pan) {
+    try {
+      const ss = speechSynthesis, list = this.ttsList || [], v = list.length > 1 && sp.f0 > 160 ? list[1] : list[0];
+      if (ss.speaking || ss.pending) { this.ttsU = null; ss.cancel(); }
+      this.hush();
+      const u = new SpeechSynthesisUtterance(text);
+      if (v) { u.voice = v; u.lang = v.lang; }
+      u.pitch = clamp(sp.tp, 0.1, 2); u.rate = clamp(sp.tr, 0.5, 2); u.volume = clamp(this.vol * 1.15, 0, 1);
+      let started = false; const t0 = this.now();
+      u.onstart = () => { started = true; this.ttsBad = 0; };
+      u.onerror = e => {
+        const er = e && e.error;
+        if (!started && er !== 'interrupted' && er !== 'canceled') { this.ttsBad++; if (this.ttsU === u && this.now() - t0 < 1200) { this.ttsU = null; this.babble(text, sp, pan); } }
+      };
+      u.onend = () => { if (this.ttsU === u) this.ttsU = null; };
+      this.ttsU = u; ss.speak(u);
+      // some phones never start: then the made-up voice below speaks instead, and after two misses it is used for good
+      setTimeout(() => { if (!started && this.ttsU === u) { this.ttsBad++; this.ttsU = null; try { ss.cancel(); } catch (e) { } this.babble(text, sp, pan); } }, 850);
+      return true;
+    } catch (e) { this.ttsBad++; return false; }
+  },
+  // ---- (b) a voice made from sound waves: vowel resonances over a voice tone, consonants from noise ----
+  VOW: { a: [730, 1090, 2440], e: [530, 1840, 2480], i: [300, 2200, 2960], o: [570, 840, 2410], u: [320, 870, 2240] },
+  CON: {
+    p: { k: 'stop', f: 900, q: 1 }, b: { k: 'stop', v: 1, f: 700, q: 1 }, t: { k: 'stop', f: 4000, q: 1.5 }, d: { k: 'stop', v: 1, f: 3000, q: 1.2 },
+    k: { k: 'stop', f: 1800, q: 2 }, g: { k: 'stop', v: 1, f: 1600, q: 2 },
+    s: { k: 'fric', f: 6500, q: 1.5, a: 0.5 }, z: { k: 'fric', v: 1, f: 6000, q: 1.5, a: 0.35 }, f: { k: 'fric', f: 4500, q: 0.7, a: 0.2 }, v: { k: 'fric', v: 1, f: 4000, q: 0.7, a: 0.12 },
+    S: { k: 'fric', f: 2800, q: 1.8, a: 0.5 }, h: { k: 'asp' },
+    m: { k: 'nas', F: [260, 1000, 2200] }, n: { k: 'nas', F: [260, 1500, 2500] },
+    l: { k: 'liq', F: [380, 1250, 2700] }, r: { k: 'liq', F: [450, 1300, 1700], tr: 1 }, y: { k: 'gli', F: [300, 2200, 2960] },
+  },
+  // text -> words of phones {c, gem}; punctuation kept per word
+  parse(text) {
+    const words = [];
+    for (const raw of String(text).toLowerCase().split(/\s+/)) {
+      if (!raw) continue;
+      const m = raw.match(/^([^!?.,]*)([!?.,]*)$/) || [raw, raw, ''];
+      const s = m[1].replace(/sh/g, 'S').replace(/[cq]/g, 'k').replace(/x/g, 'ks').replace(/j/g, 'y').replace(/w/g, 'u'), ph = [];
+      for (let i = 0; i < s.length; i++) {
+        let ch = s[i]; if (!this.VOW[ch] && !this.CON[ch]) continue;
+        if (ch === 'y' && !this.VOW[s[i + 1]]) ch = 'i';
+        if (ph.length && ph[ph.length - 1].c === ch && !this.VOW[ch]) { ph[ph.length - 1].gem = 1; continue; }
+        ph.push({ c: ch });
+      }
+      if (ph.length) words.push({ ph, p: m[2] || '' });
+    }
+    return words;
+  },
+  glottal() {
+    if (!this.glot) { const n = 40, re = new Float32Array(n), im = new Float32Array(n); for (let i = 1; i < n; i++) im[i] = Math.pow(i, -1.35); this.glot = this.ctx.createPeriodicWave(re, im); }
+    return this.glot;
+  },
+  // the timeline of one phrase: events {t, F, va (voice), aa (breath), na (hiss), nf, nq} and pitch points [t, f0]
+  plan(text, sp, t0) {
+    const words = this.parse(text), r = sp.rate || 1, B = sp.f0, fs = sp.fs || 1, ev = [], pitch = [];
+    if (!words.length) return null;
+    const end = words[words.length - 1].p, excl = end.indexOf('!') >= 0, ques = end.indexOf('?') >= 0;
+    let t = t0, F = this.VOW.a.map(f => f * fs), nSyl = 0;
+    words.forEach(w => w.ph.forEach(p => { if (this.VOW[p.c]) nSyl++; }));
+    let syl = 0;
+    const jit = () => sp.robot ? 1 : 1 + (Math.random() - 0.5) * 0.06;
+    words.forEach((w, wi) => {
+      const lastW = wi === words.length - 1;
+      let vi = 0, nv = w.ph.filter(p => this.VOW[p.c]).length;
+      w.ph.forEach((p, pi) => {
+        const V = this.VOW[p.c], C = this.CON[p.c];
+        if (V) {
+          const stress = vi === 0, lastV = vi === nv - 1;
+          let d = 0.085 / r * (stress ? 1.3 : 1) * (lastV && lastW ? (excl ? 1.9 : 1.5) : 1);
+          F = V.map(f => f * fs);
+          ev.push({ t, F, va: stress ? 1 : 0.82, aa: sp.br || 0.04, na: 0 });
+          const decl = 1.06 - 0.16 * (syl / Math.max(1, nSyl - 1));
+          let f = B * decl * (stress ? 1.12 : 1) * (excl && lastW && stress ? 1.12 : 1);
+          if (sp.robot) f = B;
+          pitch.push([t + d * 0.35, f * jit()]);
+          if (lastV && lastW) pitch.push([t + d, sp.robot ? B : B * (ques ? 1.3 : excl ? 0.8 : 0.84)]);
+          t += d; vi++; syl++;
+          return;
+        }
+        if (!C) return;
+        const g = p.gem ? 1.7 : 1;
+        if (C.k === 'stop') {
+          ev.push({ t, F, va: C.v ? 0.12 : 0, aa: 0, na: 0 }); t += 0.04 / r * g;
+          ev.push({ t, F, va: C.v ? 0.45 : 0, aa: C.v ? 0 : 0.2, na: 0.5, nf: C.f * fs, nq: C.q }); t += 0.016;
+          if (!C.v) { ev.push({ t, F, va: 0, aa: 0.28, na: 0 }); t += 0.022 / r; }
+        } else if (C.k === 'fric') { ev.push({ t, F, va: C.v ? 0.25 : 0, aa: 0, na: C.a, nf: C.f, nq: C.q }); t += 0.075 / r * g; }
+        else if (C.k === 'asp') { ev.push({ t, F, va: 0, aa: 0.5, na: 0 }); t += 0.05 / r; }
+        else if (C.k === 'nas') { F = C.F.map(f => f * fs); ev.push({ t, F, va: 0.42, aa: 0, na: 0 }); t += 0.06 / r * g; }
+        else if (C.k === 'liq') {
+          F = C.F.map(f => f * fs); ev.push({ t, F, va: 0.62, aa: 0, na: 0 });
+          if (C.tr) { const s = 0.018 / r; ev.push({ t: t + s, F, va: 0.2, aa: 0, na: 0 }); ev.push({ t: t + 2 * s, F, va: 0.62, aa: 0, na: 0 }); if (p.gem) { ev.push({ t: t + 3 * s, F, va: 0.2, aa: 0, na: 0 }); ev.push({ t: t + 4 * s, F, va: 0.62, aa: 0, na: 0 }); } t += (p.gem ? 5 : 3) * s; }
+          else t += 0.05 / r * g;
+        } else if (C.k === 'gli') { F = C.F.map(f => f * fs); ev.push({ t, F, va: 0.7, aa: 0, na: 0 }); t += 0.035 / r; }
+      });
+      if (!lastW) {
+        if (w.p.indexOf(',') >= 0) { ev.push({ t, F, va: 0, aa: 0, na: 0 }); t += 0.14 / r; }
+        else { ev.push({ t, F, va: 0.25, aa: 0, na: 0 }); t += 0.025 / r; }
+      }
+    });
+    ev.push({ t, F, va: 0, aa: 0, na: 0 });
+    return { ev, pitch, end: t };
+  },
+  babble(text, sp, pan) {
+    const c = this.ctx; if (!c || c.state !== 'running' || !this.on) return 0;
+    try {
+      const t0 = c.currentTime + 0.03, P = this.plan(text, sp, t0); if (!P) return 0;
+      const { ev, pitch } = P, tEnd = P.end + 0.08;
+      const osc = c.createOscillator(); osc.setPeriodicWave(this.glottal());
+      osc.frequency.setValueAtTime(pitch.length ? pitch[0][1] : sp.f0, t0);
+      for (const [t, f] of pitch) osc.frequency.linearRampToValueAtTime(f, t);
+      const src = [osc];
+      if (!sp.robot) { const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 4.5 + Math.random() * 1.5; lg.gain.value = sp.f0 * 0.012; lfo.connect(lg); lg.connect(osc.frequency); src.push(lfo); }
+      const vg = c.createGain(), ag = c.createGain(), fg = c.createGain(); vg.gain.value = 0; ag.gain.value = 0; fg.gain.value = 0;
+      osc.connect(vg);
+      const n1 = c.createBufferSource(); n1.buffer = this.noiseBuf; n1.loop = true; n1.connect(ag); src.push(n1);
+      const n2 = c.createBufferSource(); n2.buffer = this.noiseBuf; n2.loop = true; src.push(n2);
+      const ff = c.createBiquadFilter(); ff.type = 'bandpass'; ff.frequency.value = 3000; n2.connect(ff); ff.connect(fg);
+      const g = c.createGain(), gv = 0.9 * (sp.gain || 1); g.gain.value = gv;
+      const dst = this.out(1, clamp(pan || 0, -0.6, 0.6)); g.connect(dst);
+      fg.connect(g);
+      // three vowel resonances; a gentle top cut keeps it warm
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = sp.robot ? 3000 : 4200; lp.connect(g);
+      const bw = [80, 110, 170], gains = this.FG, bp = [0, 1, 2].map(i => { const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = ev[0].F[i]; f.Q.value = ev[0].F[i] / bw[i]; const fgn = c.createGain(); fgn.gain.value = gains[i]; vg.connect(f); ag.connect(f); f.connect(fgn); fgn.connect(lp); return f; });
+      for (const e of ev) {
+        for (let i = 0; i < 3; i++) { bp[i].frequency.setTargetAtTime(e.F[i], e.t, 0.014); bp[i].Q.setTargetAtTime(e.F[i] / bw[i], e.t, 0.014); }
+        vg.gain.setTargetAtTime(e.va, e.t, 0.009); ag.gain.setTargetAtTime(e.aa, e.t, 0.008); fg.gain.setTargetAtTime(e.na, e.t, 0.006);
+        if (e.nf) { ff.frequency.setValueAtTime(e.nf, e.t); ff.Q.setValueAtTime(e.nq || 1, e.t); }
+      }
+      g.gain.setValueAtTime(gv, tEnd - 0.05); g.gain.linearRampToValueAtTime(0, tEnd);
+      src.forEach(s => { s.start(t0 - 0.01); s.stop(tEnd + 0.05); });
+      this.vNode = { g, src };
+      return tEnd - t0;
+    } catch (e) { return 0; }
+  },
+  FG: [1.1, 1.1, 0.7], // loudness of the three resonances
+  setVoiceMode(m) { this.vMode = m; this.ttsBad = 0; this.ttsList = null; this.hush(); try { localStorage.setItem('imp-voice', m); } catch (e) { } },
 };
+try { const m = localStorage.getItem('imp-voice'); if (m === 'babble' || m === 'off' || m === 'auto') SND.vMode = m; } catch (e) { }

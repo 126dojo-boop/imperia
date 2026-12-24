@@ -189,7 +189,7 @@ const RT = {
 };
 // wild animals: deer to hunt, wolves that go for a worker left alone
 const SPY_BURN_T = 5, FIRE_T = 30, FIRE_DPS = 25; // a spy needs 5 s at a storehouse; the fire burns 30 s at 25 hp/s unless workers put it out
-const ANIMALS = { deer: { n: 'ირემი', hp: 30, spd: 0.7, run: 2.4 }, wolf: { n: 'მგელი', hp: 90, spd: 0.8, run: 2.1, bite: 6 } };
+const ANIMALS = { deer: { n: 'ირემი', food: 250, hp: 30, spd: 0.7, run: 2.4 }, wolf: { n: 'მგელი', food: 120, hp: 90, spd: 0.8, run: 2.1, bite: 6 } };
 const GATHER = { food: 0.95, wood: 0.8, gold: 0.7, stone: 0.7, iron: 0.65, farm: 0.42 };
 
 // ---- helpers ----

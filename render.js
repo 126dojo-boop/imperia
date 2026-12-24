@@ -40,8 +40,8 @@ const R = {
   clampCam() {
     const z = this.cam.z;
     this.cam.z = clamp(z, 0.55, 2.4);
-    this.cam.x = clamp(this.cam.x, -N * HW, N * HW);
-    this.cam.y = clamp(this.cam.y, 0, N * 2 * HH);
+    this.cam.x = clamp(this.cam.x, -N * HW - 3 * HW, N * HW + 3 * HW); // a little past the edge, so the edge row is not under the bars
+    this.cam.y = clamp(this.cam.y, -4 * HH, N * 2 * HH + 4 * HH);
   },
   nearView(x, y) { const [sx, sy] = this.toScreen(x, y); return sx > -200 && sy > -200 && sx < this.W + 200 && sy < this.H + 200; },
 
@@ -490,27 +490,29 @@ const R = {
       return;
     }
     const d = UT[e.t];
-    let pose = 'idle', f = 0, act = null;
-    if (e.anim === 1) { pose = 'walk'; f = Math.floor(this.time * (d.role === 'cav' ? 9 : 7.5) + e.id * 0.7) % 4; }
-    else if (e.anim === 2) { pose = 'atk'; f = Math.floor(this.time * 2.6 + e.id * 0.5) % 2; }
+    let pose = 'idle', f = 0, act = null, n = 0;
+    const pp = typeof isPerson === 'function' && isPerson(d); // people have more frames: drawn from the phase f / n
+    if (e.anim === 1) { pose = 'walk'; n = pp ? 8 : 4; f = Math.floor(this.time * (d.role === 'cav' ? 9 : 7.5) * n / 4 + e.id * 0.7) % n; if (pp && e.carryA > 0.5 && e.carry) act = 'carry'; }
+    else if (e.anim === 2) { pose = 'atk'; n = pp ? 4 : 2; f = Math.floor(this.time * 1.3 * n + e.id * 0.5) % n; }
     else if (e.anim === 3 && d.role === 'wrk') {
-      pose = 'work'; act = e.act || 'build';
-      f = Math.floor(this.time * (act === 'build' ? 5.5 : act === 'food' ? 2.6 : 3) + e.id * 0.37) % 4;
-      if (f === 2 && e._lf !== 2 && (act === 'wood' || act === 'stone' || act === 'gold' || act === 'iron' || act === 'build')) {
+      pose = 'work'; act = e.act || 'build'; n = 8;
+      f = Math.floor(this.time * (act === 'build' ? 5.5 : act === 'food' ? 2.6 : 3) * 2 + e.id * 0.37) % 8;
+      if (f === 4 && e._lf !== 4 && (act === 'wood' || act === 'stone' || act === 'gold' || act === 'iron' || act === 'build')) {
         const col = { wood: '#c9a06a', stone: '#b8b4ac', gold: '#f5c518', iron: '#9aa4ae', build: '#c9a06a' }[act];
-        SND.play({ wood: 'chop', stone: 'mine', gold: 'mine', iron: 'mine', build: 'hammer' }[act], e.x, e.y);
+        SND.play({ wood: 'chop', stone: 'mine', gold: 'mineg', iron: 'mine', build: 'hammer' }[act], e.x, e.y);
         for (let i = 0; i < 3; i++) FX.add({ k: 'chip', x: e.x + e.f * 0.25, y: e.y - e.f * 0.25, vx: (Math.random() - 0.5) * 1.2, vy: (Math.random() - 0.5) * 1.2, h: 10, vh: 25 + Math.random() * 20, t: 0, d: 0.45, col });
       }
       e._lf = f;
     }
+    else if (pp) { n = 4; f = Math.floor(this.time * 1.4 + e.id * 0.9) % 4; } // standing: breathing
     if (no2d) return;
-    const s = unitSprite(e.t, ci, pose, f, act);
+    const s = unitSprite(e.t, ci, pose, f, act, n);
     const bob = d.e === 5 && d.role === 'sie' ? Math.sin(this.time * 3 + e.id) * 1.5 : 0;
     if (e.f < 0) { c.save(); c.translate(ix, iy); c.scale(-1, 1); c.drawImage(s.c, -s.ax, -s.ay + bob, s.w, s.h); c.restore(); }
     else c.drawImage(s.c, ix - s.ax, iy - s.ay + bob, s.w, s.h);
-    if (e.dropFx && G.t - e.dropFx < 0.6) { const k = (G.t - e.dropFx) / 0.6; c.globalAlpha = 1 - k; c.fillStyle = '#ffe27a'; c.font = '700 9px system-ui'; c.textAlign = 'center'; c.fillText('+', ix, iy - 40 - k * 10); c.globalAlpha = 1; }
+    if (e.dropFx && G.t - e.dropFx < 0.6) { const k = (G.t - e.dropFx) / 0.6; c.globalAlpha = 1 - k; c.fillStyle = '#ffe27a'; c.font = '700 9px system-ui'; c.textAlign = 'center'; c.fillText(e.dropB && e.dropB === e.dropFx ? '+20%' : '+', ix, iy - 40 - k * 10); c.globalAlpha = 1; }
     if (e.carryA > 0.5 && e.carry && e.anim !== 3) {
-      const bx = ix - e.f * 5.5, by = iy - 24;
+      const bx = ix - e.f * 5.5, by = iy - (pp ? 29 : 24);
       if (e.carry === 'wood') { for (let i = 0; i < 3; i++) { c.fillStyle = i % 2 ? '#8a5a32' : '#6e4424'; c.beginPath(); c.roundRect(bx - 6, by - i * 2.1, 11, 2.2, 1.1); c.fill(); C(c, bx + 5 * (e.f < 0 ? -1 : 1), by - i * 2.1 + 1.1, 1, '#d9b27a'); } }
       else {
         const cc = { food: '#c0392b', gold: '#f5c518', stone: '#a8a49c', iron: '#7d8790' }[e.carry];
@@ -578,7 +580,7 @@ const R = {
       case 'ring': c.strokeStyle = `rgba(255,200,120,${1 - k})`; c.lineWidth = 2; c.beginPath(); c.ellipse(ix, iy, 6 + k * 22, 3 + k * 11, 0, 0, Math.PI * 2); c.stroke(); break;
       case 'dust': c.fillStyle = `rgba(190,170,130,${0.5 * (1 - k)})`; c.beginPath(); c.arc(ix, iy - k * 10, 4 + k * 8, 0, Math.PI * 2); c.fill(); break;
       case 'rubble': { c.globalAlpha = Math.min(1, (1 - k) * 3); const a = p.s * HW * 0.8, b = p.s * HH * 0.8; P(c, [[ix - a, iy], [ix, iy + b], [ix + a, iy], [ix, iy - b]], 'rgba(60,50,40,0.55)'); for (let i = 0; i < p.s * 5; i++) { const rx = Math.sin(i * 12.9 + p.x) * a * 0.7, ry = Math.cos(i * 7.3 + p.y) * b * 0.6; C(c, ix + rx, iy + ry, 2 + (i % 3), '#6e655a'); } c.globalAlpha = 1; break; }
-      case 'corpse': { c.globalAlpha = Math.min(1, (1 - k) * 2.5); E(c, ix, iy, p.big ? 12 : 7, p.big ? 4 : 2.6, 'rgba(60,20,10,0.35)'); c.fillStyle = COLORS[G.players[p.o] ? G.players[p.o].col : 0].d; c.fillRect(ix - 5, iy - 3, 9, 3); c.globalAlpha = 1; break; }
+      case 'corpse': { if (this.use3d && !p.big) break; /* the 3D body falls by itself */ if (typeof drawCorpse2D === 'function' && drawCorpse2D(c, p, ix, iy)) break; c.globalAlpha = Math.min(1, (1 - k) * 2.5); E(c, ix, iy, p.big ? 12 : 7, p.big ? 4 : 2.6, 'rgba(60,20,10,0.35)'); c.fillStyle = COLORS[G.players[p.o] ? G.players[p.o].col : 0].d; c.fillRect(ix - 5, iy - 3, 9, 3); c.globalAlpha = 1; break; }
     }
   },
   // a small green cross over a wounded unit that a hospital or harbour is mending
