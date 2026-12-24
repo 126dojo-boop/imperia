@@ -1,12 +1,12 @@
 იმპერია: ქართული გახმოვანება / Georgian voice lines
 
-Files: <set>_<situation><n>.ogg (Ogg Opus, mono, 24 kHz, about 20 kbit/s).
-Sets: wm, wf = workers (two voices), s = soldiers, h = the hero, p = priests.
+Files: <set>_<situation><n>.ogg (Ogg Opus, mono, 48 kHz, 48 kbit/s).
+Sets: w = workers, s = soldiers, h = the hero, p = priests.
 What each file says is listed in sim.js, SND.KA (the same order: n counts from 0).
 
-Made offline with eSpeak NG 1.51 (https://github.com/espeak-ng/espeak-ng), Georgian voice "ka",
-variants m3 / f2 / m1 / m7 / m2 (ვ said as [w] and ჭ as [tʃ], which came out clearer),
-then trimmed, filtered and loudness-matched.
-eSpeak NG is free software under the GNU GPL v3; the speech it makes is not covered by that licence,
-so these files can be used freely, also on a public website.
-The phrases were written for this game.
+Recorded by the game's owner on a phone (one recording of 48 lines, in the order of the list
+„იმპერია: ჩასაწერი ფრაზები“), then cut at the pauses, high-passed, lightly de-noised and
+loudness-matched (voice_tools/cut_recording.py; not copied to the site). Each worker plays the
+same files a little higher or lower (sim.js, SND.speaker, pr), so not every worker sounds the same.
+The raw recording is not part of the game or the site.
+This voice is used only when „ქართული“ is chosen; „იმპერიული“ is made in the game and unchanged.

@@ -2403,16 +2403,16 @@ const SND = {
     hOut: ['Ormanda gor!'], hMov: ['Ormu vandu.', 'Ormanda!'], hAtk: ['Ormanda krazzo!', 'Tarak, ormu!'], // the hero
     pri: ['Omma selu.', 'Selu ilu.'],                                                   // priests and prophets
   },
-  // Georgian lines, as sound files voice/ka/<set>_<situation><n>.ogg (made offline with eSpeak NG, see voice/ka/README.txt).
-  // Sets: wm and wf two worker voices, s soldiers, h the hero, p priests. The texts here say what each file says.
+  // Georgian lines, as sound files voice/ka/<set>_<situation><n>.ogg, recorded by the game's owner (see voice/ka/README.txt).
+  // Sets: w workers (one recording; each worker plays it at its own pitch), s soldiers, h the hero, p priests. The texts here say what each file says.
   KA: {
-    w: { out: ["აბა, საქმეს მივხედოთ!", "მზადა ვარ!", "რით დაგეხმარო?", "აი, მეც მოვედი!", "აბა, დავიწყოთ!", "საქმე მომეცი!"], gat: ["წავედი, მოვიტან!", "ახლავე!", "კარგი, წავედი!", "მივდივარ!"], wood: ["ხეს მოვჭრი!", "ტყეში მივდივარ!", "შეშას მოვიტან!"], stone: ["ქვას მოვიტან!", "ქვის სატეხად წავედი!", "ქვას დავტეხავ!"], gold: ["ოქროს მოვიტან!", "ოქროს მოვიპოვებ!", "ოქროზე წავედი!"], iron: ["რკინას მოვიტან!", "რკინას მოვიპოვებ!", "მადანზე წავედი!"], berry: ["კენკრას დავკრეფ!", "საჭმელს მოვიტან!", "ხილს მოვაგროვებ!"], farm: ["მინდორში წავედი!", "მოსავალს ავიღებ!", "ყანას მივხედავ!"], fish: ["თევზს დავიჭერ!", "ბადეს ჩავუშვებ!", "სათევზაოდ წავედი!"], hunt: ["სანადიროდ წავედი!", "ნადირს გავეკიდები!", "ხორცს მოვიტან!"], bld: ["ახლავე ავაშენებ!", "აბა, ავაშენოთ!", "ჩემზე იყოს!", "მალე მზად იქნება!"], rep: ["შევაკეთებ!", "ახლავე შევაკეთებ!"], mov: ["მივდივარ!", "კარგი, მივდივარ!", "წავედი!", "ახლავე!", "გასაგებია!"], gar: ["შიგნით შევალ!", "სახლში შევდივარ!"], boa: ["გემზე ავდივარ!", "ნავში ჩავჯდები!"] },
+    w: { out: ["მზად!", "გისმენ!", "მოვედი!"], gat: ["ახლავე!", "მოვიტან!"], wood: ["შეშა!", "ვჭრი!"], stone: ["ქვა!", "ვტეხავ!"], gold: ["ოქრო!"], iron: ["რკინა!"], berry: ["კენკრა!"], farm: ["ყანა!", "ვთესავ!"], fish: ["თევზი!"], hunt: ["ნადირი!"], bld: ["ვაშენებ!", "ავაშენებ!"], rep: ["შევაკეთებ!"], mov: ["მივდივარ!", "წავედი!", "კარგი!", "გასაგებია!"], gar: ["შევდივარ!"], boa: ["ავდივარ!"] },
     s: { out: ["მზად ვარ საბრძოლველად!", "იარაღი მზად მაქვს!", "რას მიბრძანებ?", "მეომარი მზადაა!"], mov: ["წინ მივდივართ!", "მივდივართ!", "გასაგებია!", "გავიგე, მივდივართ!"], atk: ["შეტევა!", "დავამარცხებთ!", "ვაშა!", "გავიმარჯვებთ!", "თავს დავესხათ!"], boa: ["გემზე ავდივართ!"] },
     h: { out: ["მე აქა ვარ! წავიდეთ!", "მეომრებო, ჩემთან!"], mov: ["მომყევით!", "წავედით, მეომრებო!"], atk: ["გამარჯვებამდე!", "ერთად, მტრისკენ!"] },
     p: { out: ["მშვიდობა თქვენ!"], mov: ["კურთხევით!", "მშვიდობით!"] },
   },
   VGAP: 1500, vT: -1e9, vPri: 0, vMode: 'ka', ttsBad: 0, ttsU: null, ttsV: null, ttsList: null, vNode: null, picks: {}, armT: -1e9,
-  KADIR: 'voice/ka/', KAV: 1, kaBuf: {}, kaState: 0, kaOk: 0, kaFail: 0, // kaState: 0 not asked, 1 loading, 2 loaded, 3 files can't be used here (the made-up tongue speaks instead)
+  KADIR: 'voice/ka/', KAV: 2, kaBuf: {}, kaState: 0, kaOk: 0, kaFail: 0, // kaState: 0 not asked, 1 loading, 2 loaded, 3 files can't be used here (the made-up tongue speaks instead)
   now() { return typeof performance !== 'undefined' ? performance.now() : Date.now(); },
   // who is speaking: w worker, r robot worker, s soldier, h hero, p priest, x spy (silent), n ship, m machine
   klass(u) {
@@ -2426,7 +2426,7 @@ const SND = {
     if (ro === 'spy') return 'x';
     return 's';
   },
-  // a voice of its own for every unit, the same each time it speaks (pr: playback rate of the Georgian files, fem: the second worker voice)
+  // a voice of its own for every unit, the same each time it speaks (pr: playback rate of the Georgian files, a little higher or lower per worker; fem: a higher voice)
   speaker(u, k) {
     let h = ((u && u.id || 0) * 2654435761) >>> 0; const r = () => { h = (h * 1103515245 + 12345) >>> 0; return (h >>> 8) / 16777216; };
     r();
@@ -2435,8 +2435,8 @@ const SND = {
     if (k === 'p') return { f0: 115 + r() * 20, fs: 1.0, rate: 0.85, tp: 0.8, tr: 0.85, br: 0.08, pr: 0.97 + r() * 0.05 };
     if (k === 'r') return { f0: 120, fs: 1.05, rate: 1.15, tp: 1, tr: 1.2, br: 0, robot: 1, pr: 1 };
     const hi = r() < 0.4; // some higher, some lower voices
-    return hi ? { f0: 175 + r() * 60, fs: 1.12 + r() * 0.08, rate: 1 + r() * 0.2, tp: 1.25 + r() * 0.35, tr: 1.0 + r() * 0.25, br: 0.05 + r() * 0.05, fem: 1, pr: 0.95 + r() * 0.12 }
-      : { f0: 105 + r() * 40, fs: 1.0 + r() * 0.07, rate: 0.95 + r() * 0.2, tp: 0.75 + r() * 0.3, tr: 0.95 + r() * 0.25, br: 0.03 + r() * 0.04, pr: 0.93 + r() * 0.13 };
+    return hi ? { f0: 175 + r() * 60, fs: 1.12 + r() * 0.08, rate: 1 + r() * 0.2, tp: 1.25 + r() * 0.35, tr: 1.0 + r() * 0.25, br: 0.05 + r() * 0.05, fem: 1, pr: 1.02 + r() * 0.06 }
+      : { f0: 105 + r() * 40, fs: 1.0 + r() * 0.07, rate: 0.95 + r() * 0.2, tp: 0.75 + r() * 0.3, tr: 0.95 + r() * 0.25, br: 0.03 + r() * 0.04, pr: 0.94 + r() * 0.06 };
   },
   pickI(key, n) { let i = Math.floor(Math.random() * n); if (n > 1 && i === this.picks[key]) i = (i + 1) % n; this.picks[key] = i; return i; },
   pick(key, list) { return list[this.pickI(key, list.length)]; },
@@ -2452,19 +2452,19 @@ const SND = {
     if (sit === 'atk') return k === 'h' ? this.pick('ha', L.hAtk) : this.pick('aa', L.aAtk);
     return k === 'h' ? this.pick('hm', L.hMov) : k === 's' ? this.pick('am', L.aMov) : this.pick('m', L.mov);
   },
-  // the Georgian file for a situation: its name, e.g. wm_wood1
+  // the Georgian file for a situation: its name, e.g. w_wood1
   kaLine(sit, k, res, sp) {
     const g = k === 'w' || k === 'r' ? 'w' : k, L = this.KA[g]; if (!L) return null;
     let s = sit;
     if (g === 'w') { if (sit === 'gat') s = res && L[res] && Math.random() < 0.75 ? res : 'gat'; else if (sit === 'atk') s = 'mov'; }
     else if (!L[s] || sit === 'gat' || sit === 'bld' || sit === 'rep' || sit === 'gar') s = 'mov';
     if (!L[s]) s = 'out';
-    const set = g === 'w' ? (sp && sp.fem ? 'wf' : 'wm') : g;
+    const set = g;
     return set + '_' + s + this.pickI('k' + set + s, L[s].length);
   },
   // all Georgian files, the commonest first; loaded once, after the first tap, four at a time
   kaNames() {
-    const out = [], sets = { w: ['wm', 'wf'], s: ['s'], h: ['h'], p: ['p'] }, first = ['out', 'gat', 'mov', 'bld', 'atk', 'wood', 'stone', 'gold'];
+    const out = [], sets = { w: ['w'], s: ['s'], h: ['h'], p: ['p'] }, first = ['out', 'gat', 'mov', 'bld', 'atk', 'wood', 'stone', 'gold'];
     for (const g in sets) for (const sit in this.KA[g]) this.KA[g][sit].forEach((_, i) => sets[g].forEach(st => out.push(st + '_' + sit + i)));
     const rank = n => { const r = first.indexOf(n.split('_')[1].replace(/\d+$/, '')); return r < 0 ? 99 : r; };
     return out.sort((a, b) => rank(a) - rank(b));
@@ -2581,8 +2581,8 @@ const SND = {
   preview() {
     if (this.vMode === 'off') return;
     const sp = { f0: 120, fs: 1.03, rate: 1, tp: 0.9, tr: 1.05, br: 0.04, pr: 1 };
-    const go = () => { this.vT = -1e9; this.say(this.pick('o', this.LANG.out), sp, 3, null, null, 'wm_out0', true); };
-    let n = 0; const wait = () => { if (this.vMode !== 'ka' || this.kaBuf.wm_out0 || this.kaState === 3 || this.kaState === 2) go(); else if (++n < 40) setTimeout(wait, 150); };
+    const go = () => { this.vT = -1e9; this.say(this.pick('o', this.LANG.out), sp, 3, null, null, 'w_out0', true); };
+    let n = 0; const wait = () => { if (this.vMode !== 'ka' || this.kaBuf.w_out0 || this.kaState === 3 || this.kaState === 2) go(); else if (++n < 40) setTimeout(wait, 150); };
     wait();
   },
   hush() {
