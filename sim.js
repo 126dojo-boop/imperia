@@ -882,7 +882,7 @@ function exec(pid, c) {
     case 'bell': { // call nearby workers into the town center for shelter
       const b = G.m.get(c.b); if (!b || b.o !== pid || b.t !== 'tc' || !b.done) return;
       const cx = b.x + b.s / 2, cy = b.y + b.s / 2;
-      for (const u of G.ents) if (u.k === 1 && u.o === pid && UT[u.t].role === 'wrk' && dist(u.x, u.y, cx, cy) < 16) { u.bq = null; u.st = 'garrison'; u.bid = b.id; u.path = null; u.repath = 0; }
+      for (const u of G.ents) if (u.k === 1 && u.o === pid && UT[u.t].role === 'wrk' && dist(u.x, u.y, cx, cy) < 16) { if (u.st !== 'garrison') u.job = jobOf(u); u.bq = null; u.st = 'garrison'; u.bid = b.id; u.path = null; u.repath = 0; }
       break;
     }
     case 'mk': { // market: sell or buy 100 of a resource for gold
@@ -893,8 +893,9 @@ function exec(pid, c) {
       break;
     }
     case 'ungar': {
-      const b = G.m.get(c.b); if (!b || b.o !== pid || !b.gar || !b.gar.length) return;
-      releaseGarrison(b);
+      const b = G.m.get(c.b); if (!b || b.o !== pid || !b.gar) return;
+      for (const u of G.ents) if (u.k === 1 && u.o === pid && u.st === 'garrison' && u.bid === b.id && u.job) { u.st = 'idle'; backToWork(u, u.job); } // still on the way in: back to work
+      if (b.gar.length) releaseGarrison(b);
       break;
     }
     case 'tup': {
@@ -1094,10 +1095,18 @@ function edgeDist(x, y, e) {
 // stone, gold and iron: up to 8 places around the deposit, one worker each, and no more workers than the deposit's limit (6)
 const SLOT_D = [[0.78, 0], [0.55, 0.55], [0, 0.78], [-0.55, 0.55], [-0.78, 0], [-0.55, -0.55], [0, -0.78], [0.55, -0.55]];
 function slotPt(r, k) { return [r.x + 0.5 + SLOT_D[k][0], r.y + 0.5 + SLOT_D[k][1]]; }
-function slotsUsed(r, u) { let n = 0; for (const w of G.ents) if (w.k === 1 && w !== u && w.st === 'gather' && w.rid === r.id && w.slotR === r.id) n++; return n; }
+// tiles of one kind that touch form one deposit: the worker limit counts for the whole deposit, not per tile
+function resGroup(r) {
+  if (r.g != null) return r.g;
+  const stack = [r], seen = [r]; r.g = -1; let g = r.id;
+  while (stack.length) { const q = stack.pop(); if (q.id < g) g = q.id; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const X = q.x + i, Y = q.y + j; if (X < 0 || Y < 0 || X >= N || Y >= N) continue; const id = G.resAt[Y * N + X]; const o = id >= 0 ? G.res[id] : null; if (o && o.t === r.t && o.g == null) { o.g = -1; stack.push(o); seen.push(o); } } }
+  for (const q of seen) q.g = g; return g;
+}
+function holdsSlotIn(w, g) { if (w.k !== 1 || w.st !== 'gather' || w.slotR == null || w.rid !== w.slotR) return false; const q = G.res[w.slotR]; return !!q && resGroup(q) === g; }
+function slotsUsed(r, u) { const g = resGroup(r); let n = 0; for (const w of G.ents) if (w !== u && holdsSlotIn(w, g)) n++; return n; }
 function resFull(r, u) { const c = RT[r.t].cap; return !!c && slotsUsed(r, u) >= c; }
 // a worker's place is not really its own when someone older holds the same place, or the deposit already has its limit of older workers
-function slotClash(u, r) { let older = 0, same = false; for (const w of G.ents) if (w.k === 1 && w !== u && w.st === 'gather' && w.rid === r.id && w.slotR === r.id && w.id < u.id) { older++; if (w.slot === u.slot) same = true; } return same || older >= (RT[r.t].cap || SLOT_D.length); }
+function slotClash(u, r) { const g = resGroup(r); let older = 0, same = false; for (const w of G.ents) if (w !== u && w.id < u.id && holdsSlotIn(w, g)) { older++; if (w.slotR === r.id && w.slot === u.slot) same = true; } return same || older >= (RT[r.t].cap || SLOT_D.length); }
 function takeSlot(u, r) {
   const used = new Set(); for (const w of G.ents) if (w.k === 1 && w !== u && w.st === 'gather' && w.rid === r.id && w.slotR === r.id) used.add(w.slot);
   if (slotsUsed(r, u) >= (RT[r.t].cap || SLOT_D.length)) return -1;
@@ -1147,7 +1156,7 @@ function unload(sh) {
   }
   NAV = nv; AIR = av;
   sh.cargo.splice(0, out.length);
-  if (out.length) SND.play('built', sh.x, sh.y);
+  if (out.length) SND.play('board', sh.x, sh.y);
   return out.length;
 }
 // a wounded own unit for a healer to look after
@@ -1459,7 +1468,7 @@ function updUnit(u, dt) {
     case 'board': {
       const sh = G.m.get(u.bid), cap = sh ? UT[sh.t].cargo : 0;
       if (!sh || sh.hp <= 0 || sh.o !== u.o || (sh.cargo || []).reduce((n, c2) => n + UT[c2.t].pop, 0) + d.pop > cap || (u.bt = (u.bt || 0) + dt) > 40) { u.st = 'idle'; break; }
-      if (dist(u.x, u.y, sh.x, sh.y) < 1.7) { (sh.cargo = sh.cargo || []).push({ t: u.t, hp: u.hp }); const i = G.ents.indexOf(u); if (i >= 0) G.ents.splice(i, 1); G.m.delete(u.id); G.gone.push(u.id); SND.play('built', sh.x, sh.y); break; }
+      if (dist(u.x, u.y, sh.x, sh.y) < 1.7) { (sh.cargo = sh.cargo || []).push({ t: u.t, hp: u.hp }); const i = G.ents.indexOf(u); if (i >= 0) G.ents.splice(i, 1); G.m.delete(u.id); G.gone.push(u.id); SND.play('board', sh.x, sh.y); break; }
       u.repath -= dt;
       if (!u.path || !u.path.length || u.repath <= 0) { u.repath = 1.5; u.path = findPath(u.x, u.y, { x: Math.floor(sh.x), y: Math.floor(sh.y), w: 1, h: 1 }); }
       followPath(u, dt, d.spd);
@@ -1481,13 +1490,14 @@ function updUnit(u, dt) {
     }
     case 'garrison': {
       const b = G.m.get(u.bid);
-      if (!b || b.hp <= 0 || (b.t !== 'store' && b.t !== 'farm' && b.t !== 'tc') || !b.done || b.gar.length >= (b.t === 'tc' ? 25 : 50)) { u.st = 'idle'; break; }
+      if (!b || b.hp <= 0 || (b.t !== 'store' && b.t !== 'farm' && b.t !== 'tc') || !b.done || b.gar.length >= 50) { u.st = 'idle'; if (u.job) backToWork(u, u.job); break; }
       if (edgeDist(u.x, u.y, b) < 0.85) {
         if (u.carryA > 0 && u.carry) { p.res[u.carry] += u.carryA; u.carryA = 0; }
         b.gar.push(u.t);
+        if (b.t === 'tc') { b.garJob = b.garJob || []; b.garJob[b.gar.length - 1] = u.job || null; }
         const i = G.ents.indexOf(u); if (i >= 0) G.ents.splice(i, 1);
         G.m.delete(u.id); G.gone.push(u.id);
-        SND.play('built', b.x, b.y);
+        SND.play('door', b.x, b.y);
         if (b.gar.length >= 50 && b.t === 'store') upgradeStore(b);
         break;
       }
@@ -1559,20 +1569,38 @@ function toRally(b, u) {
   if (rg && rg.id !== b.id && rg.hp > 0 && rg.done && UT[u.t].role === 'wrk') {
     const pi = rg.t === 'farm' ? freePlot(rg, u) : -1;
     if (pi >= 0) { startGather(u, null, rg.id); u.plot = pi; }
-    else if (rg.gar && rg.gar.length < (rg.t === 'tc' ? 25 : 50)) { u.st = 'garrison'; u.bid = rg.id; u.path = null; u.repath = 0; }
+    else if (rg.gar && rg.gar.length < 50) { u.st = 'garrison'; u.bid = rg.id; u.path = null; u.repath = 0; }
     else if (b.rx != null) moveTo(u, b.rx, b.ry, false);
   } else if (b.rx != null) {
     if (b.rr != null && UT[u.t].role === 'wrk' && G.res[b.rr] && G.res[b.rr].a > 0) startGather(u, b.rr, null);
     else moveTo(u, b.rx + (Math.random() - 0.5) * 0.8, b.ry + (Math.random() - 0.5) * 0.8, false);
   }
 }
+// what a worker was doing when the bell called it in, so it can go straight back afterwards
+function jobOf(u) {
+  if (u.st === 'gather') return { st: 'gather', rid: u.rid, fid: u.fid, lr: u.lastRes || (u.rid != null && G.res[u.rid] ? G.res[u.rid].t : null) };
+  if (u.st === 'build') return { st: 'build', bid: u.bid, bq: (u.bq || []).slice() };
+  return null;
+}
+function backToWork(u, j) {
+  u.job = null; if (!j) return false;
+  if (j.st === 'build') {
+    const ids = [j.bid].concat(j.bq || []).filter(id => { const b = G.m.get(id); return b && b.k === 2 && b.o === u.o && b.hp > 0 && (!b.done || b.hp < BT[b.t].hp); });
+    if (ids.length) { startBuild(u, G.m.get(ids[0])); u.bq = ids.slice(1); return true; }
+    return false;
+  }
+  if (j.fid != null) { const f = G.m.get(j.fid); if (f && f.done && f.o === u.o) { const pi = freePlot(f, u); if (pi >= 0) { startGather(u, null, f.id); u.plot = pi; return true; } } }
+  if (j.rid != null && G.res[j.rid] && G.res[j.rid].a > 0) { startGather(u, j.rid, null); return true; }
+  if (j.lr) { const r = nearestRes(u.x, u.y, j.lr, 25, u.o); if (r) { startGather(u, r.id, null); return true; } }
+  return false;
+}
 function releaseGarrison(b, all) {
   // storehouse and farm residents are outside the population, so only as many come out as there is room for
   const p = G.players[b.o];
   if (b.t !== 'tc' && !all && p) updatePop();
   let room = (b.t === 'tc' || all || !p) ? b.gar.length : Math.max(0, p.cap - p.pop);
-  const n = Math.min(room, b.gar.length), keys = b.gar.splice(0, n);
-  for (const k of keys) { const sp = freeSpotNear(b.x + b.s / 2, b.y + b.s / 2, b.s / 2 + 0.8); const u = addUnit(k, b.o, sp[0], sp[1]); if (p && b.t !== 'tc' && !all) p.pop += UT[k].pop; if (!all && u) toRally(b, u); }
+  const n = Math.min(room, b.gar.length), keys = b.gar.splice(0, n), jobs = b.garJob ? b.garJob.splice(0, n) : [];
+  keys.forEach((k, i) => { const sp = freeSpotNear(b.x + b.s / 2, b.y + b.s / 2, b.s / 2 + 0.8); const u = addUnit(k, b.o, sp[0], sp[1]); if (p && b.t !== 'tc' && !all) p.pop += UT[k].pop; if (u && jobs[i]) backToWork(u, jobs[i]); else if (!all && u) toRally(b, u); });
   if (b.gar.length && typeof UI !== 'undefined' && UI.onGarFull) UI.onGarFull(b);
   return n;
 }
@@ -1855,7 +1883,7 @@ function updBuilding(b, dt) {
       }
       if (best) {
         b.cd = d.cd;
-        shoot({ k: 2, x: b.x, y: b.y, s: b.s, t: b.t, id: b.id, o: b.o }, best, b.t === 'tower' ? towerKind(b, p.e) : PROJ.tower[p.e], d.atk * (1 + 0.35 * p.e) * (up ? up.dmg : 1) * (b.t === 'tc' && b.gar ? 1 + 0.12 * b.gar.length : 1), 'tower', up && up.splash ? up.splash : 0);
+        shoot({ k: 2, x: b.x, y: b.y, s: b.s, t: b.t, id: b.id, o: b.o }, best, b.t === 'tower' ? towerKind(b, p.e) : PROJ.tower[p.e], d.atk * (1 + 0.35 * p.e) * (up ? up.dmg : 1) * (b.t === 'tc' && b.gar ? 1 + 0.12 * Math.min(25, b.gar.length) : 1), 'tower', up && up.splash ? up.splash : 0);
       }
     }
   }
@@ -2094,6 +2122,13 @@ const SND = {
         for (let i = 0; i < 4; i++) { const s = t + rnd(0.2, 1.1), f = rnd(90, 200); this.tone(s, 0.12, f, f * 0.7, 'triangle', rnd(0.15, 0.3), o, 0.002); }
         this.noise(t + 0.4, 1.0, 0.07, 'lowpass', 2500, 0.7, o, 900, 0.3);
         break;
+      }
+      case 'board': { // feet on planks and a creak of the hull
+        for (let i = 0; i < 3; i++) { const f = rnd(180, 260); this.tone(t + i * 0.09, 0.05, f, f * 0.8, 'triangle', 0.12, o, 0.002); }
+        this.tone(t + 0.12, 0.35, rnd(90, 130), rnd(150, 190), 'sawtooth', 0.025, o, 0.05); break;
+      }
+      case 'door': { // a wooden door opening and shutting
+        this.tone(t, 0.25, rnd(300, 380), rnd(420, 520), 'sawtooth', 0.02, o, 0.04); this.tone(t + 0.28, 0.08, 120, 80, 'triangle', 0.2, o, 0.002); this.noise(t + 0.28, 0.04, 0.12, 'lowpass', 900, 0.7, o); break;
       }
       case 'built': // the last two knocks, then a small bell
         this.tone(t, 0.06, 470, 390, 'triangle', 0.18, o, 0.002); this.tone(t, 0.1, 190, 150, 'sine', 0.16, o, 0.002);

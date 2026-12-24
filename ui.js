@@ -174,7 +174,7 @@ const UI = {
     if (MODE === 'demo' || !allies.length || !G.players[R.pid] || !G.players[R.pid].alive) { box.hidden = true; return; }
     const to = allies[0], p = G.players[R.pid];
     $('giftTo').textContent = 'მოკავშირეს (' + G.players[to].name + ') გაუგზავნე:';
-    $('giftBtns').innerHTML = ['food', 'wood', 'stone', 'gold', 'iron'].map(r => `<span>${RESN[r]} ${Math.floor(p.res[r] || 0)}</span><button data-to="${to}" data-r="${r}" data-n="100">+100</button><button data-to="${to}" data-r="${r}" data-n="500">+500</button><span></span><span></span>`).join('');
+    $('giftBtns').innerHTML = ['food', 'wood', 'stone', 'gold', 'iron'].map(r => `<div class="gf"><span>${RESN[r]} <b>${Math.floor(p.res[r] || 0)}</b></span><button data-to="${to}" data-r="${r}" data-n="100">+100</button><button data-to="${to}" data-r="${r}" data-n="500">+500</button></div>`).join('');
     box.hidden = false;
   },
   sendFin() {
@@ -220,7 +220,7 @@ const UI = {
       const t1 = Math.round(a.getBoundingClientRect().bottom), t2 = Math.round(b.getBoundingClientRect().bottom);
       if (!(t1 > 0) || !(t2 > 0)) return;
       // the right column starts under the first bar, or under both when the resources bar reaches that far (a narrow screen)
-      const tr = b.getBoundingClientRect().right > innerWidth - 90 ? Math.max(t1, t2) : t1;
+      const tr = a.contains(b) ? t1 : b.getBoundingClientRect().right > innerWidth - 90 ? Math.max(t1, t2) : t1;
       if (t1 === this.top1 && t2 === this.top2 && tr === this.topR) return;
       this.top1 = t1; this.top2 = t2; this.topR = tr;
       const st = document.documentElement.style; st.setProperty('--top1', t1 + 'px'); st.setProperty('--top2', Math.max(t1, t2) + 'px'); st.setProperty('--topR', tr + 'px');
@@ -259,7 +259,7 @@ const UI = {
       }
     } else if (this.inspect) {
       const r = this.inspect;
-      ih = `<div class="s1"><div><b>${{ tree: 'ტყე', berry: 'კენკრის ბუჩქი', gold: 'ოქროს საბადო', stone: 'ქვის კარიერი', iron: 'რკინის საბადო', fish: 'თევზი' }[r.t]}</b><small>${Math.ceil(r.a)} ${RESN[RT[r.t].r]}</small></div></div>`;
+      ih = `<div class="s1"><div><b>${{ tree: 'ტყე', berry: 'კენკრის ბუჩქი', gold: 'ოქროს საბადო', stone: 'ქვის კარიერი', iron: 'რკინის საბადო', fish: 'თევზი' }[r.t]}</b><small>${Math.ceil(r.a)} ${RESN[RT[r.t].r]}${RT[r.t].cap && MODE !== 'guest' ? ` · მუშა ${slotsUsed(r, null)}/${RT[r.t].cap}` : ''}</small></div></div>`;
     } else if (ents.length) {
       const e = ents[0];
       const mine = e.o === R.pid;
@@ -312,9 +312,9 @@ const UI = {
           if (e.done && d.train) {
             for (const role of d.train) {
               const key = role === 'wrk' ? 'wrk' + p.e : bestUnit(role, p.e);
-              if (!key) { const fe = UNAMES[role].findIndex(Boolean); ch += this.btn('x', null, UNAMES[role][fe], 'საჭიროა: ' + EPOCHS[fe].n, false); continue; }
-              if (role === 'spy' && spyCount(R.pid) >= 2) { ch += this.btn('x', null, UT[key].n, 'ჯაშუში ერთდროულად მაქსიმუმ 2 გყავს', false); continue; }
-              if (role === 'hro' && G.ents.some(x => x.k === 1 && x.o === R.pid && UT[x.t].hero)) { ch += this.btn('x', null, UT[key].n, 'გმირი ერთდროულად მხოლოდ ერთი გყავს', false); continue; }
+              if (!key) { const fe = UNAMES[role].findIndex(Boolean); ch += this.btn('x', framedIcon('u', role + fe, ci), UNAMES[role][fe], 'საჭიროა: ' + EPOCHS[fe].n, false); continue; } // its own picture, dimmed, with a small lock
+              if (role === 'spy' && spyCount(R.pid) >= 2) { ch += this.btn('x', framedIcon('u', key, ci), UT[key].n, 'ჯაშუში ერთდროულად მაქსიმუმ 2 გყავს', false); continue; }
+              if (role === 'hro' && G.ents.some(x => x.k === 1 && x.o === R.pid && UT[x.t].hero)) { ch += this.btn('x', framedIcon('u', key, ci), UT[key].n, 'გმირი ერთდროულად მხოლოდ ერთი გყავს', false); continue; }
               ch += this.btn('train', framedIcon('u', key, ci), UT[key].n, costStr(UT[key].cost), canPay(p, UT[key].cost), `data-r="${role}"`, TKEY[role]);
             }
             if (e.t === 'tc' && p.e < G.emax) {
@@ -374,9 +374,9 @@ const UI = {
       if (hp) { hp.style.width = clamp(e.hp / maxHp(e), 0, 1) * 100 + '%'; }
       const st = $('selStat');
       if (st) {
-        if (e.k === 1) { const d = UT[e.t], pp = G.players[e.o]; st.textContent = `${Math.ceil(e.hp)}/${maxHp(e)} · შეტევა ${Math.round(d.atk * upMul(pp, d.role) * 10) / 10}` + (e.mor ? ` · მორალი ${e.mor}` : ''); }
+        if (e.k === 1) { const d = UT[e.t], pp = G.players[e.o], a = Math.round(d.atk * upMul(pp, d.role) * 10) / 10; st.textContent = `${Math.ceil(e.hp)}/${maxHp(e)}` + (d.cargo ? ` · ტვირთი ${e.cargo ? e.cargo.length : e.garN || 0}/${d.cargo}` : a > 0 ? ` · შეტევა ${a}` : '') + (e.mor ? ` · მორალი ${e.mor}` : ''); } // a transport shows its load, not an attack of 0
         else if (!e.done) st.textContent = `შენდება ${Math.floor(e.prog * 100)}%`;
-        else if (e.t === 'tower') { const up = TOWER_UP[e.lv || 0]; st.textContent = (e.upT > 0 ? `ვითარდება ${Math.floor((MODE === 'guest' ? e.upP || 0 : 1 - e.upT / TOWER_UP[(e.lv || 0) + 1].time) * 100)}%` : `დონე ${e.lv || 0}`) + ` · მანძილი ${Math.round(BT.tower.rng + (up ? up.rng : 0))}`; }
+        else if (e.t === 'tower') { const up = TOWER_UP[e.lv || 0]; st.textContent = (e.upT > 0 ? `ვითარდება ${Math.floor((MODE === 'guest' ? e.upP || 0 : 1 - e.upT / TOWER_UP[(e.lv || 0) + 1].time) * 100)}%` : `დონე ${(e.lv || 0) + 1}/4${e.lv ? ': ' + TOWER_UP[e.lv].n : ''}`) + ` · მანძილი ${Math.round(BT.tower.rng + (up ? up.rng : 0))}`; }
         else if (e.t === 'farm') { const n = farmers(e), gn = e.gar ? e.gar.length : (e.garN || 0); st.textContent = `ფერმერი ${n}/${(e.plots || []).length} · ჩასახლებული ${gn}/50` + (gn >= 50 ? ' · საკვები x2' : gn >= 15 ? ' · საკვები x1.5' : gn >= 5 ? ' · საკვები x1.25' : ''); }
         else if (e.rsT > 0) st.textContent = `კვლევა ${Math.floor((MODE === 'guest' ? e.rsP || 0 : 1 - e.rsT / e.rsD) * 100)}%`;
         else if (e.t === 'tc' && e.resid && !(e.gar ? e.gar.length : e.garN)) st.textContent = `მცხოვრები ${e.resid} · მუშები 2-ჯერ სწრაფად · +10 ადგილი`;
@@ -456,8 +456,10 @@ const UI = {
       case 'train': {
         const role = b.dataset.r, key = role === 'wrk' ? 'wrk' + p.e : bestUnit(role, p.e);
         if (!canPay(p, UT[key].cost)) { this.toast('არ გყოფნის: ' + this.missing(p, UT[key].cost)); return; }
+        if (role === 'hro' && G.ents.some(x => x.k === 2 && x.o === R.pid && x.q.some(k => k.startsWith('hro')))) { this.toast('გმირი უკვე მზადდება'); return; }
+        const bs = this.sel.map(id => G.m.get(id)).filter(x => x && x.k === 2 && x.o === R.pid && trainRoles(x).includes(role) && x.q.length < 6);
+        if (!bs.length) { this.toast('რიგი სავსეა: ერთ შენობაში 6-მდე'); return; } // the game takes at most 6 in a queue
         if (p.pop >= p.cap) this.toast('ააშენე სახლი, ადგილი აღარ არის');
-        const bs = this.sel.map(id => G.m.get(id)).filter(x => x && x.k === 2 && x.o === R.pid && trainRoles(x).includes(role));
         let paid = 0;
         for (const tb of bs) {
           if (MODE === 'guest') { if (!canPay(p, UT[key].cost)) break; pay(p, UT[key].cost); tb.q.push(key); }
@@ -801,7 +803,7 @@ const UI = {
       $('diagClose').onclick = () => b.remove();
       $('diagCopy').onclick = () => {
         const ta = b.querySelector('textarea'), t = ta.value;
-        const ok = () => UI.toast('დაკოპირდა');
+        const ok = () => { const cb = $('diagCopy'); if (cb) cb.textContent = 'დაკოპირდა ✓'; UI.toast('დაკოპირდა'); }; // the menu hides the toasts: the button says it too
         try { navigator.clipboard.writeText(t).then(ok, () => { ta.select(); document.execCommand('copy'); ok(); }); } catch (e) { try { ta.select(); document.execCommand('copy'); ok(); } catch (e2) { } }
       };
     }
@@ -876,12 +878,13 @@ const STATS = {
   },
   chart(pk) {
     const cv = $('stChart'); if (!cv) return;
-    const W = Math.min(560, (cv.parentElement.clientWidth || 300)), H = 170, dpr = window.devicePixelRatio || 1;
+    const W = Math.min(560, (cv.parentElement.clientWidth || 300)), H = innerHeight < 480 ? 124 : 170, dpr = window.devicePixelRatio || 1;
     cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
     const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
     const h = pk.h || []; if (h.length < 2) { c.fillStyle = '#ccc'; c.font = '13px system-ui'; c.fillText('თამაში ძალიან მოკლე იყო', 10, 30); return; }
     const L = 34, B = 20, T = 8, tMax = h[h.length - 1][0] || 1;
     let vMax = 1; for (const [, ps] of h) for (const v of ps) vMax = Math.max(vMax, v[this.ser] || 0);
+    vMax = Math.max(4, Math.ceil(vMax / 4) * 4); // the four grid lines then carry whole, different numbers
     c.strokeStyle = 'rgba(255,255,255,0.15)'; c.fillStyle = '#bbb'; c.font = '11px system-ui'; c.lineWidth = 1;
     for (let k = 0; k <= 4; k++) { const y = T + (H - T - B) * (1 - k / 4); c.beginPath(); c.moveTo(L, y); c.lineTo(W - 4, y); c.stroke(); c.fillText(String(Math.round(vMax * k / 4)), 2, y + 4); }
     const mins = Math.max(1, Math.ceil(tMax / 60)), stepM = Math.max(1, Math.ceil(mins / 8));
@@ -1153,8 +1156,8 @@ function boot() {
     let pic = '';
     try {
       const p = G && G.players[R.pid], ci = p ? p.col : 0;
-      if (b.dataset.t && BT[b.dataset.t]) pic = iconURL('b', b.dataset.t, ci, 1);
-      else if (b.dataset.r && p) { const role = b.dataset.r, key = role === 'wrk' ? 'wrk' + p.e : bestUnit(role, p.e); if (key) pic = iconURL('u', key, ci, 1); }
+      if (b.dataset.t && BT[b.dataset.t]) pic = framedIcon('b', b.dataset.t, ci);
+      else if (b.dataset.r && p) { const role = b.dataset.r, key = role === 'wrk' ? 'wrk' + p.e : bestUnit(role, p.e); if (key) pic = framedIcon('u', key, ci); }
     } catch (e) { pic = ''; }
     tip.innerHTML = (pic ? `<img src="${pic}" alt="">` : '') + `<b>${b.dataset.tip}</b>${b.dataset.sub ? `<small>${b.dataset.sub}</small>` : ''}`;
     tip.hidden = false;

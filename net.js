@@ -177,6 +177,7 @@ const NET = {
     this.mode = 'sp'; this.started = false;
   },
   onStart(d) {
+    this.seenSt = 0; clearTimeout(this.seenStT); this.seenStT = 0;
     this.stats = null;
     if (this.mode !== 'guest' || this.started || !d || !Array.isArray(d.cfg) || !Array.isArray(d.ns)) return;
     const pid = d.ns.indexOf(this.nonce);
@@ -190,6 +191,7 @@ const NET = {
   onSt(d) {
     if (this.mode !== 'guest' || !this.started || !d || !G) return;
     this.lastSt = performance.now();
+    if (!this.seenSt && !this.seenStT) this.seenStT = setTimeout(() => { this.seenSt = 1; }, 3000); // the units already there at the start say nothing
     if (d.m) {
       this.onMeta(d); return;
     }
@@ -201,7 +203,7 @@ const NET = {
       const t = TYPES[ti]; if (!t || !G.players[ow]) continue;
       let e = G.m.get(id);
       if (UT[t]) {
-        if (!e) { e = { id, k: 1, t, o: ow, x, y, f: 1, anim: 0 }; G.ents.push(e); G.m.set(id, e); e.px = x; e.py = y; }
+        if (!e) { e = { id, k: 1, t, o: ow, x, y, f: 1, anim: 0 }; G.ents.push(e); G.m.set(id, e); e.px = x; e.py = y; if (this.seenSt && ow === this.pid && UI.onTrained && G.t - (this.trT || 0) > 1.5 && G.ents.some(b => b.k === 2 && b.o === ow && b.done && dist(b.x + b.s / 2, b.y + b.s / 2, x, y) < b.s / 2 + 2.5)) { this.trT = G.t; UI.onTrained(e); } }
         else { e.px = e.x; e.py = e.y; }
         e.t = t; e.nx = x; e.ny = y; e.ts = now;
         { const nh = hpf * maxHp(e); if (e.o === this.pid && e.hp != null && nh < e.hp - 0.5) addAlert(e); e.hp = nh; } e.anim = st & 3; e.f = st & 4 ? -1 : 1;

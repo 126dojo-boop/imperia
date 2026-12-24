@@ -300,7 +300,7 @@ const R = {
     if (sw > 0 && sh > 0 && !this.use3d) {
       c.drawImage(this.terrain, sx * ts, sy * ts, sw * ts, sh * ts, sx - ox, sy, sw, sh);
       const sn = seasonOf(G.t);
-      if (sn === 3 || sn === 2) { c.fillStyle = sn === 3 ? 'rgba(235,242,255,0.28)' : 'rgba(210,140,40,0.10)'; c.fillRect(sx - ox, sy, sw, sh); }
+      if (sn === 3 || sn === 2) { c.fillStyle = sn === 3 ? 'rgba(235,242,255,0.4)' : 'rgba(210,140,40,0.10)'; c.fillRect(sx - ox, sy, sw, sh); }
       if (iceDue(G.t)) { c.fillStyle = 'rgba(225,242,252,0.88)'; for (const i of iceTiles()) { const x = i % N, y = (i / N) | 0; const [qx, qy] = this.iso(x + 0.5, y + 0.5); if (qx < vx0 - 40 || qx > vx0 + vw + 40 || qy < vy0 - 40 || qy > vy0 + vh + 40) continue; c.beginPath(); c.moveTo(qx - HW, qy); c.lineTo(qx, qy + HH); c.lineTo(qx + HW, qy); c.lineTo(qx, qy - HH); c.fill(); } }
     }
     const inView = (ix, iy, m) => ix > vx0 - m && ix < vx0 + vw + m && iy > vy0 - m && iy < vy0 + vh + m * 1.6;

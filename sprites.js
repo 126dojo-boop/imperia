@@ -1512,6 +1512,8 @@ function unitSprite(key, ci, pose, f, act, n) {
     f = Number.isFinite(f) ? ((Math.floor(f) % 4) + 4) % 4 : 0;
     if (pose === 'atk') f &= 1;
     const big = d.big;
+    // aircraft fly high over their shadow (the big cruiser is wide too): a taller, wider canvas, so no plane is cut off at the top
+    if (d.air) return sprite('u' + key + ci + pose + f + (act || ''), 112, 100, 56, 80, c => drawUnit(c, key, ci, pose, f, act));
     return sprite('u' + key + ci + pose + f + (act || ''), big ? 86 : 64, big ? 76 : 64, big ? 40 : 30, big ? 56 : 54, c => drawUnit(c, key, ci, pose, f, act));
   }
   const N = n > 0 ? Math.floor(n) : (PFR[pose] || 4);
@@ -3336,12 +3338,28 @@ function bldSprite(t, e, ci, constructing, lv) {
 }
 // small icons for UI buttons
 const ICONS = new Map();
+// the bridge's icon: an arched span over water, wood early on, stone later, steel in the modern ages
+function bridgeIcon(x, S, ep, ci) {
+  const k = S / 96; x.save(); x.scale(k, k);
+  const wg = x.createLinearGradient(0, 56, 0, 92); wg.addColorStop(0, '#4f8fbf'); wg.addColorStop(1, '#2d5f88'); x.fillStyle = wg; x.fillRect(4, 58, 88, 30);
+  x.strokeStyle = 'rgba(255,255,255,0.35)'; x.lineWidth = 1.2; for (let i = 0; i < 4; i++) { x.beginPath(); x.moveTo(12 + i * 20, 70 + (i % 2) * 8); x.quadraticCurveTo(18 + i * 20, 67 + (i % 2) * 8, 24 + i * 20, 70 + (i % 2) * 8); x.stroke(); }
+  x.fillStyle = '#6f8f4a'; x.fillRect(0, 50, 16, 40); x.fillRect(80, 50, 16, 40);
+  const deck = ep >= 4 ? '#8c939a' : ep >= 2 ? '#b0a690' : '#9a7442', dark = ep >= 4 ? '#5a6168' : ep >= 2 ? '#7d7466' : '#6b4a2b';
+  x.fillStyle = deck; x.beginPath(); x.moveTo(6, 50); x.lineTo(90, 50); x.lineTo(90, 58); x.quadraticCurveTo(48, 40, 6, 58); x.closePath(); x.fill();
+  x.strokeStyle = dark; x.lineWidth = 2; x.beginPath(); x.moveTo(6, 50); x.lineTo(90, 50); x.stroke();
+  x.beginPath(); x.moveTo(6, 58); x.quadraticCurveTo(48, 40, 90, 58); x.stroke();
+  x.lineWidth = 1.5; for (let i = 0; i < 9; i++) { const px = 12 + i * 9; x.beginPath(); x.moveTo(px, 50); x.lineTo(px, 42); x.stroke(); }
+  x.beginPath(); x.moveTo(8, 42); x.lineTo(88, 42); x.stroke();
+  x.fillStyle = COLORS[ci] ? COLORS[ci].c : '#c33'; x.fillRect(46, 30, 2, 12); x.beginPath(); x.moveTo(48, 30); x.lineTo(58, 33); x.lineTo(48, 36); x.fill();
+  x.restore();
+}
 function iconURL(kind, key, ci, big) {
   const ep = G && G.players[ci] ? G.players[ci].e : 0, k = kind + key + ci + (kind === 'b' ? '_' + ep : '') + (big ? 'B' : '');
   if (ICONS.has(k)) return ICONS.get(k);
   const Z = big ? 3 : 1, c = document.createElement('canvas'); c.width = 96 * Z; c.height = 96 * Z;
   const x = c.getContext('2d');
   let s;
+  if (kind === 'b' && BT[key] && BT[key].bridge) { bridgeIcon(x, 96 * Z, ep, ci); const url = c.toDataURL(); ICONS.set(k, url); return url; }
   if (kind === 'u') { const ob = SPR_BUD.off; SPR_BUD.off = true; s = unitSprite(key, ci, 'idle', 0); SPR_BUD.off = ob; } // icons are kept: never a stand-in frame
   else if (kind === 'b') s = bldSprite(key, G && G.players[ci] ? G.players[ci].e : 0, ci, false);
   else if (kind === 'e') { s = bldSprite('tc', key, ci, false); }
