@@ -225,18 +225,19 @@ const R3 = {
     const trunk = new THREE.CylinderGeometry(0.045, 0.075, 0.5, 6);
     const ico = (r, d) => new THREE.IcosahedronGeometry(r, d || 0);
     const pg = {};
+    // a tree is two meshes, the trunk and the crown, so the season can colour the leaves alone
     pg.broad = this.merge([
-      { g: trunk, m: M(0, 0.25, 0), c: '#6b4a2b' },
       { g: ico(0.36, 1), m: M(0, 0.72, 0, 0, 0, 0, 1, 0.85, 1), c: '#3f7a2c', sh: 0.25 },
       { g: ico(0.24, 1), m: M(0.18, 0.9, 0.08), c: '#4f8f34', sh: 0.25 },
       { g: ico(0.22, 1), m: M(-0.16, 0.62, -0.1), c: '#356b25', sh: 0.25 },
     ]);
+    pg.broadT = this.merge([{ g: trunk, m: M(0, 0.25, 0), c: '#6b4a2b' }]);
     pg.pine = this.merge([
-      { g: trunk, m: M(0, 0.2, 0, 0, 0, 0, 0.8, 0.8, 0.8), c: '#5a3d22' },
       { g: new THREE.ConeGeometry(0.36, 0.5, 7), m: M(0, 0.5, 0), c: '#2c5a34', sh: 0.2 },
       { g: new THREE.ConeGeometry(0.29, 0.45, 7), m: M(0, 0.78, 0), c: '#32663a', sh: 0.2 },
       { g: new THREE.ConeGeometry(0.2, 0.38, 7), m: M(0, 1.02, 0), c: '#3a7342', sh: 0.2 },
     ]);
+    pg.pineT = this.merge([{ g: trunk, m: M(0, 0.2, 0, 0, 0, 0, 0.8, 0.8, 0.8), c: '#5a3d22' }]);
     // deposits: a patch of bare ground with a cluster of rocks; gold and iron show their ore plainly
     const deposit = (n, rocks, ore, oreN, oreS, blocks) => {
       const ps = [], R = mulberry32(n * 31 + 7);
@@ -259,10 +260,11 @@ const R3 = {
   },
   buildProps(w) {
     const pg = this.propGeos();
-    const kinds = { broad: [], pine: [], stone: [], gold: [], berry: [], iron: [], fish: [] };
+    const kinds = { broad: [], broadT: [], pine: [], pineT: [], stone: [], gold: [], berry: [], iron: [], fish: [] };
     G.res.forEach((r, i) => {
       const k = r.t === 'tree' ? ((r.x * 7 + r.y * 13) % 5 < 2 ? 'pine' : 'broad') : r.t;
       if (kinds[k]) kinds[k].push(i);
+      if (k === 'broad' || k === 'pine') kinds[k + 'T'].push(i);
     });
     const mat = this.mat('props', () => this.stdMat({ vertexColors: true, flatShading: true, roughness: 0.9 }));
     this.props = [];
@@ -273,7 +275,7 @@ const R3 = {
       im.userData = { list, k };
       w.add(im); this.props.push(im);
     }
-    this.updateProps(true);
+    this.updateProps(true); this.seaKey = null; // the season's tint goes on again
   },
   updateProps(first) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
@@ -283,7 +285,7 @@ const R3 = {
         const r = G.res[ri];
         const hidden = !r || r.a <= 0 || (R.pid >= 0 && !R.seenAt(r.x, r.y));
         const R0 = mulberry32(ri * 977 + 13); const rr = R0();
-        const sc = hidden ? 0.0001 : (k === 'broad' || k === 'pine' ? 0.85 + rr * 0.45 : 0.9 + rr * 0.3) * (k === 'stone' || k === 'gold' || k === 'iron' ? 0.75 + 0.25 * Math.min(1, r.a / (RT[r.t].amt || 1)) : 1);
+        const sc = hidden ? 0.0001 : (k === 'broad' || k === 'pine' || k === 'broadT' || k === 'pineT' ? 0.85 + rr * 0.45 : 0.9 + rr * 0.3) * (k === 'stone' || k === 'gold' || k === 'iron' ? 0.75 + 0.25 * Math.min(1, r.a / (RT[r.t].amt || 1)) : 1);
         p.set(r.x + 0.5 + (R0() - 0.5) * 0.25, k === 'fish' ? -0.05 + Math.sin(R.time * 2 + ri) * 0.02 : R3.height(r.x + 0.5, r.y + 0.5), r.y + 0.5 + (R0() - 0.5) * 0.25);
         q.setFromAxisAngle(up, rr * 6.28); s.set(sc, sc, sc);
         m.compose(p, q, s); im.setMatrixAt(n, m);
@@ -314,6 +316,7 @@ const R3 = {
         const [px, py] = f.plots[i], pz = plotSize(f);
         const cr = f.crops[i] || 0, h = 0.25 + cr * 1.1, ripe = cr > 0.6;
         c.set(ripe ? (ep >= 4 ? '#7fb83a' : '#d8b84a') : cr > 0.2 ? '#5d9a32' : '#7ab84a');
+        if (this.look && this.look.snow > 0.02) c.lerp(this.WHITE || (this.WHITE = new THREE.Color('#eef3fa')), 0.7 * this.look.snow);
         for (let j = 0; j < pz; j++) for (let k = 0; k < pz && ns < 600; k++) {
           m.makeTranslation(px + k + 0.5, 0.03, py + j + 0.5); this.plotSoil.setMatrixAt(ns++, m);
           for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) {
@@ -1395,25 +1398,49 @@ const R3 = {
     }
     for (const k in A) { A[k].instanceMatrix.needsUpdate = true; if (A[k].instanceColor) A[k].instanceColor.needsUpdate = true; }
   },
-  // seasons: snow-white ground in winter, golden in autumn, and a sheet of ice over the river while it is frozen
+  // seasons, blended slowly into the next: the ground whitens under snow, goes golden in autumn and fresh in spring,
+  // broadleaf trees turn orange and then bare, snow settles on every tree and on the fields, and the river's ice grows out
+  // from the banks and melts back to them (the same order as the game's ice, so the picture matches where troops can walk)
+  SEA_GROUND: ['#f2fff0', '#ffffff', '#f0d9a8', '#d4dce6'],
   syncSeason() {
     if (!this.terr || !G) return;
-    const sn = seasonOf(G.t), key = sn + '_' + (this.terr.id || 0);
+    const lk = seasonLook(G.t), key = Math.round(lk.snow * 40) + '_' + Math.round(lk.gold * 40) + '_' + Math.round(lk.fresh * 40) + '_' + (this.terr.id || 0);
+    this.look = lk;
     if (this.seaKey !== key) {
       this.seaKey = key;
-      const m = this.terr.material; if (m && m.color) m.color.set(sn === 3 ? '#d4dce6' : sn === 2 ? '#f0d9a8' : sn === 0 ? '#f2fff0' : '#ffffff');
-      if (m && sn === 3 && m.emissive) m.emissive.set('#8c96a4'); else if (m && m.emissive) m.emissive.set('#000000');
+      const m = this.terr.material, C = this.SEA_GROUND, a = new THREE.Color(C[lk.s]), b = new THREE.Color(C[(lk.s + 1) % 4]);
+      if (m && m.color) m.color.copy(a.lerp(b, lk.k));
+      if (m && m.emissive) m.emissive.setRGB(0.55 * lk.snow, 0.59 * lk.snow, 0.64 * lk.snow);
+      this.tintProps(lk);
     }
-    const ice = iceDue(G.t);
-    if (ice && (!this.ice || this.ice.userData.N !== N || this.ice.userData.seed !== G.seed)) {
+    const [ia, ib] = iceRange(G.t), n = iceOrder().length;
+    if (ib > ia && (!this.ice || this.ice.userData.N !== N || this.ice.userData.seed !== G.seed || this.ice.userData.n !== n)) {
       if (this.ice) this.scene.remove(this.ice);
-      const pos = [];
-      for (const i of iceTiles()) { const x = i % N, y = (i / N) | 0, h = -0.1; pos.push(x, h, y, x, h, y + 1, x + 1, h, y, x + 1, h, y, x, h, y + 1, x + 1, h, y + 1); }
+      const pos = []; // the ice lies a little above the water sheet (-0.1), so the two never flicker
+      for (const i of iceOrder()) { const x = i % N, y = (i / N) | 0, h = -0.075; pos.push(x, h, y, x, h, y + 1, x + 1, h, y, x + 1, h, y, x, h, y + 1, x + 1, h, y + 1); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
       this.ice = new THREE.Mesh(g, this.stdMat({ color: '#e4f3fb', roughness: 0.25, metalness: 0.05, transparent: true, opacity: 0.92, side: THREE.DoubleSide }));
-      this.ice.receiveShadow = true; this.ice.userData.N = N; this.ice.userData.seed = G.seed; this.scene.add(this.ice);
+      this.ice.receiveShadow = true; this.ice.userData = { N, seed: G.seed, n }; this.scene.add(this.ice);
     }
-    if (this.ice) this.ice.visible = ice;
+    if (this.ice) { this.ice.visible = ib > ia; if (ib > ia) this.ice.geometry.setDrawRange(ia * 6, (ib - ia) * 6); }
+  },
+  // trees and berry bushes take the season's colour: each instance's own shade times the season's tint
+  // multipliers on the leaves' colour (in linear light, where leaf green is mostly green): a autumn, w winter
+  SEA_TINT: { broad: { a: [9.5, 0.9, 0.7], w: [10, 2.9, 22] }, pine: { a: [1, 1, 1], w: [7, 2.4, 7.5] }, berry: { a: [2, 0.9, 0.8], w: [6, 2.2, 12] } },
+  tintProps(lk) {
+    if (!this.props) return;
+    const c = new THREE.Color();
+    for (const im of this.props) {
+      const { list, k } = im.userData; if (!im.instanceColor || !(k === 'broad' || k === 'pine' || k === 'berry')) continue;
+      list.forEach((ri, n) => {
+        const R0 = mulberry32(ri * 977 + 13); R0(); R0(); R0(); const v = 0.85 + R0() * 0.3, g0 = v * (0.95 + R0() * 0.1), b0 = v * 0.95;
+        // the leaves' own colour times a tint: orange in autumn, grey-white (bare, snowed on) in winter; pines keep green under some snow
+        const T = this.SEA_TINT[k], au = lk.gold, wi = lk.snow;
+        const r = v * (1 + (T.a[0] - 1) * au + (T.w[0] - 1) * wi), g = g0 * (1 + (T.a[1] - 1) * au + (T.w[1] - 1) * wi), b = b0 * (1 + (T.a[2] - 1) * au + (T.w[2] - 1) * wi);
+        c.setRGB(r, g, b); im.setColorAt(n, c);
+      });
+      im.instanceColor.needsUpdate = true;
+    }
   },
   // ---------- walls and gates ----------
   // A wall piece is a thin wall that reaches out to its joined neighbours (mask 1 +x, 2 -x, 4 +z, 8 -z), all pieces of one kind

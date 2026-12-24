@@ -112,7 +112,7 @@ const UI = {
   onConvert(t, o) { if (MODE === 'demo') return; if (o === R.pid) this.toast('მტრის ერთეული შენკენ გადმოვიდა'); else if (t.o !== R.pid && this.selSet.has(t.id)) this.setSel(this.sel.filter(i => i !== t.id)); this.sig = ''; },
   onGift(from, to, r, n) { if (MODE !== 'demo' && to === R.pid && G.players[from]) this.toast(G.players[from].name + '-მა გამოგიგზავნა ' + n + ' ' + RESN[r], 'big'); },
   onWolf(u) { if (MODE === 'demo') return; const t = performance.now(); if (t - (this.wolfT || 0) < 15000) return; this.wolfT = t; this.toast('მგელი მუშას დაესხა თავს!', 'alert'); addAlert(u); },
-  onIce(on) { if (MODE !== 'demo') this.toast(on ? 'მდინარე გაიყინა: ჯარი ყინულზე გადავა' : 'ყინული დადნა', on ? 'big' : undefined); },
+  onIce(on) { if (MODE !== 'demo') this.toast(on ? 'მდინარე იყინება, ნაპირებიდან: მალე ჯარი ყინულზე გადავა' : 'ყინული დადნა', on ? 'big' : undefined); },
   onFire(b) {
     if (MODE === 'demo' || !G || !b) return;
     if (b.o === R.pid) { this.toast('საწყობს ცეცხლი გაუჩნდა! გაგზავნე მუშები შესაკეთებლად, ისინი ჩააქრობენ', 'alert'); SND.play('alert'); }
@@ -197,8 +197,8 @@ const UI = {
     // a season or the ice is about to change: say so once
     if (G.sea && MODE !== 'demo') {
       const sn = seasonOf(G.t); if (this.lastSea !== sn) { if (this.lastSea != null) this.toast(SEASONS[sn] + (sn === 3 ? ': ფერმები ნაკლებს იძლევა, მალე მდინარე გაიყინება' : sn === 0 ? ': ყინული დადნა' : ''), sn === 3 ? 'big' : undefined); this.lastSea = sn; }
-      const x = G.t % (SEASON_LEN * 4), toMelt = SEASON_LEN * 4 - x;
-      if (G.frozen !== undefined && iceDue(G.t) && toMelt < 20 && !this.meltWarned) { this.meltWarned = true; this.toast('ყინული დნება 20 წამში: ჯარი ყინულიდან გაიყვანე', 'alert'); }
+      const toMelt = iceMeltIn(G.t);
+      if (G.frozen !== undefined && toMelt < 20 && !this.meltWarned) { this.meltWarned = true; this.toast('ყინული 20 წამში დნობას იწყებს, ნაპირებიდან: ჯარი ყინულიდან გაიყვანე', 'alert'); }
       if (!iceDue(G.t)) this.meltWarned = false;
     }
     const adv = $('advBar');
@@ -935,6 +935,8 @@ const SAVE = {
       g.m = new Map(); for (const e of g.ents) g.m.set(e.id, e);
       g.resChanged = new Set(); g.proj = []; g.shots = []; g.deaths = []; g.gone = []; g.alerts = [];
       for (const pl of g.players) { fixStats(pl); for (const k of TKEYS) pl.tech[k] = pl.tech[k] || 0; pl.res.iron = pl.res.iron || 0; if (pl.price) pl.price.iron = pl.price.iron || 100; }
+      // a game saved when a season lasted 3 minutes: keep its place in the year, so the season doesn't jump
+      if (g.sea && !g.sea2) { const ph = (g.t / 180) % 4; g.seaOff = ph * SEASON_LEN - g.t; g.sea2 = 1; delete g.iceRg; }
       G = g;
       MODE = 'sp'; PAUSED = false; UI.over = false;
       R.pid = 0; R.buildTerrain();

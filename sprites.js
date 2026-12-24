@@ -113,6 +113,35 @@ function treeSprite(v, e) {
     }
   });
 }
+// the same tree in another season, drawn over the green one with the season's strength: 'a' autumn leaves, 'w' bare branches and snow
+function treeSeason(v, w) {
+  const kind = v % 6, base = treeSprite(v);
+  return sprite('tree' + kind + w, 84, 76, 30, 64, c => {
+    c.drawImage(base.c, -30, -64, 84, 76);
+    c.save(); c.beginPath(); c.rect(-40, -66, 84, 58); c.clip(); c.globalCompositeOperation = 'source-atop';
+    if (w === 'a') {
+      const rr = mulberry32(kind * 31 + 5);
+      c.fillStyle = 'rgba(214,120,28,0.62)'; c.fillRect(-40, -66, 84, 58);
+      for (let i = 0; i < 22; i++) C(c, (rr() - 0.5) * 28, -44 + rr() * 26, 1.6 + rr() * 2.2, rr() < 0.5 ? 'rgba(190,60,20,0.55)' : 'rgba(250,200,60,0.5)');
+    } else {
+      if (kind < 3) { c.fillStyle = 'rgba(120,96,74,0.55)'; c.fillRect(-40, -66, 84, 58); }
+      const g = c.createLinearGradient(0, -60, 0, -14);
+      g.addColorStop(0, 'rgba(250,252,255,0.95)'); g.addColorStop(0.45, 'rgba(240,246,255,0.7)'); g.addColorStop(1, 'rgba(235,242,255,0.05)');
+      c.fillStyle = g; c.fillRect(-40, -66, 84, 58);
+    }
+    c.restore();
+  });
+}
+// a berry bush under snow
+function bushSnow() {
+  const base = bushSprite();
+  return sprite('berryw', 34, 26, 17, 18, c => {
+    c.drawImage(base.c, -17, -18, 34, 26);
+    c.save(); c.beginPath(); c.rect(-17, -18, 34, 17); c.clip(); c.globalCompositeOperation = 'source-atop';
+    const g = c.createLinearGradient(0, -17, 0, -2); g.addColorStop(0, 'rgba(250,252,255,0.95)'); g.addColorStop(1, 'rgba(235,242,255,0.2)');
+    c.fillStyle = g; c.fillRect(-17, -18, 34, 17); c.restore();
+  });
+}
 function bushSprite() {
   return sprite('berry', 34, 26, 17, 18, c => {
     E(c, 3, 2, 13, 5, 'rgba(10,25,5,0.3)');

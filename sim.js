@@ -16,7 +16,7 @@ function newGame(seed, slots, opt) {
       tm: s.tm | 0, aim: {}, stats: newStats(), ppl: s.ppl != null && s.ppl >= 0 ? s.ppl | 0 : Math.floor(mulberry32(seed + i * 7919)() * PEOPLES.length),
     })),
   };
-  G.N = N; G.sz = opt.sz | 0; G.sea = opt.sea == null ? 1 : opt.sea | 0; G.dn = opt.dn == null ? 1 : opt.dn | 0;
+  G.N = N; G.sz = opt.sz | 0; G.sea = opt.sea == null ? 1 : opt.sea | 0; G.seaOff = 0; G.sea2 = 1; G.dn = opt.dn == null ? 1 : opt.dn | 0;
   G.speed = [0.6, 1, 1.6][clamp(opt.spd == null ? 1 : opt.spd | 0, 0, 2)];
   G.towerMax = TOWER_LIMITS[clamp(opt.tw | 0, 0, TOWER_LIMITS.length - 1)];
   G.popMax = POP_LIMITS[clamp(opt.pop == null ? 2 : opt.pop | 0, 0, POP_LIMITS.length - 1)];
@@ -31,17 +31,41 @@ const TOWER_LIMITS = [0, 3, 5, 10, 20]; // 0 = no limit
 // players on the same team (chosen in the room) never fight each other; -1 is nobody's (animals)
 function allied(a, b) { if (a === b) return true; if (a == null || b == null || a < 0 || b < 0) return false; const A = G.players[a], B = G.players[b]; return !!(A && B && A.tm && A.tm === B.tm); }
 // ---- seasons and day and night (both follow the game clock, so every phone in a room shows the same) ----
-const SEASON_LEN = 180, SEASONS = ['გაზაფხული', 'ზაფხული', 'შემოდგომა', 'ზამთარი'];
+const SEASON_LEN = 360, SEASON_TR = 90, SEASONS = ['გაზაფხული', 'ზაფხული', 'შემოდგომა', 'ზამთარი'];
 const DAY_LEN = 360; // 4 min day, 20 s dusk, 80 s night, 20 s dawn
-function seasonOf(t) { return G && G.sea ? Math.floor(t / SEASON_LEN) % 4 : 1; }
+// the season clock: a game saved when seasons were 3 minutes long keeps its place in the year (seaOff)
+function seaClock(t) { return t + (G && G.seaOff || 0); }
+function seasonOf(t) { return G && G.sea ? Math.floor(seaClock(t) / SEASON_LEN) % 4 : 1; }
+// how a season looks, blended into the next one over its last SEASON_TR seconds, so nothing changes in one step:
+// snow 0..1 (lies in winter), gold 0..1 (autumn leaves), fresh 0..1 (spring green); s the season, k how far into the next
+const SEA_LOOK = [{ snow: 0, gold: 0, fresh: 1 }, { snow: 0, gold: 0, fresh: 0 }, { snow: 0, gold: 1, fresh: 0 }, { snow: 1, gold: 0, fresh: 0 }];
+function seasonLook(t) {
+  if (!G || !G.sea) return { s: 1, k: 0, snow: 0, gold: 0, fresh: 0 };
+  const c = seaClock(t), s = Math.floor(c / SEASON_LEN) % 4, x = c % SEASON_LEN;
+  let k = x > SEASON_LEN - SEASON_TR ? (x - (SEASON_LEN - SEASON_TR)) / SEASON_TR : 0; k = k * k * (3 - 2 * k);
+  const A = SEA_LOOK[s], B = SEA_LOOK[(s + 1) % 4], m = (a, b) => a + (b - a) * k;
+  return { s, k, snow: m(A.snow, B.snow), gold: m(A.gold, B.gold), fresh: m(A.fresh, B.fresh) };
+}
 // 1 at noon, 0 at deepest night
 function daylight(t) {
   if (!G || !G.dn) return 1;
   const x = ((t % DAY_LEN) + DAY_LEN) % DAY_LEN;
   if (x < 240) return 1; if (x < 260) return 1 - (x - 240) / 20; if (x < 340) return 0; return (x - 340) / 20;
 }
-// the river freezes a little after winter starts and melts when it ends; the open sea stays water
-function iceDue(t) { if (!G || !G.sea) return false; const x = t % (SEASON_LEN * 4); return x >= SEASON_LEN * 3 + 15; }
+// the river freezes bit by bit after winter starts (from the banks out) and melts bit by bit before it ends (the banks first);
+// the open sea stays water. ICE: [freezing starts, frozen through, melting starts] in seconds into winter
+const ICE = [30, 100, SEASON_LEN - 80];
+// how much of the river is ice, 0..1, and whether it is growing (1) or shrinking (-1)
+function iceCover(t) {
+  if (!G || !G.sea) return { c: 0, d: 0 };
+  const w = seaClock(t) % (SEASON_LEN * 4) - SEASON_LEN * 3; if (w < ICE[0]) return { c: 0, d: 0 };
+  if (w < ICE[1]) return { c: (w - ICE[0]) / (ICE[1] - ICE[0]), d: 1 };
+  if (w < ICE[2]) return { c: 1, d: 0 };
+  return { c: Math.max(0, 1 - (w - ICE[2]) / (SEASON_LEN - ICE[2])), d: -1 };
+}
+function iceDue(t) { return iceCover(t).c > 0; }
+// seconds until the ice starts to melt (Infinity when there is none to melt)
+function iceMeltIn(t) { if (!G || !G.sea) return Infinity; const w = seaClock(t) % (SEASON_LEN * 4) - SEASON_LEN * 3; return w >= ICE[0] && w < ICE[2] ? ICE[2] - w : Infinity; }
 function iceTiles() {
   if (G.iceT) return G.iceT;
   const out = [];
@@ -53,28 +77,56 @@ function iceTiles() {
   }
   return (G.iceT = out);
 }
+// the ice tiles in the order they freeze: next to the bank first, a little ragged; they melt in the same order
+function iceOrder() {
+  if (G.iceO && G.iceO.length === iceTiles().length) return G.iceO;
+  const rank = new Map();
+  for (const i of iceTiles()) {
+    const x = i % N, y = (i / N) | 0; let d = 9;
+    for (let j = -2; j <= 2; j++) for (let k = -2; k <= 2; k++) { const X = x + k, Y = y + j; if (X < 0 || Y < 0 || X >= N || Y >= N) continue; if (G.ter[Y * N + X] !== 4) d = Math.min(d, Math.max(Math.abs(j), Math.abs(k))); }
+    const h = (((x * 73856093) ^ (y * 19349663) ^ (G.seed | 0)) >>> 0) % 1000 / 1000;
+    rank.set(i, d + h * 0.9);
+  }
+  return (G.iceO = iceTiles().slice().sort((a, b) => rank.get(a) - rank.get(b)));
+}
+// which part of iceOrder() is ice now: [from, to)
+function iceRange(t) {
+  const { c, d } = iceCover(t), n = iceOrder().length, m = Math.round(c * n);
+  return d < 0 ? [n - m, n] : [0, m];
+}
 function seasonTick() {
   if (!G.sea) return;
-  const want = iceDue(G.t);
-  if (!!G.frozen === want) return;
-  G.frozen = want;
-  const docks = want ? G.ents.filter(b => b.k === 2 && b.t === 'dock' && b.hp > 0) : [];
-  for (const i of iceTiles()) {
-    if (want && docks.length) { const x = i % N + 0.5, y = (i / N | 0) + 0.5; if (docks.some(b => edgeDist(x, y, b) < 3.5)) continue; } // harbours stay open
-    if (want && G.blk[i] === 1) G.blk[i] = 7;
-    else if (!want && G.blk[i] === 7) G.blk[i] = 1;
+  const [a, b] = iceRange(G.t), was = G.iceRg;
+  if (was && was[0] === a && was[1] === b) return;
+  const O = iceOrder(), on = (j, r) => r && j >= r[0] && j < r[1];
+  let docks = null, moved = [];
+  for (let j = 0; j < O.length; j++) {
+    const now = j >= a && j < b;
+    if (was && now === on(j, was)) continue;
+    const i = O[j];
+    if (now) {
+      if (G.blk[i] !== 1) continue;
+      if (!docks) docks = G.ents.filter(e => e.k === 2 && e.t === 'dock' && e.hp > 0);
+      const x = i % N + 0.5, y = (i / N | 0) + 0.5; if (docks.some(e => edgeDist(x, y, e) < 3.5)) continue; // harbours stay open
+      G.blk[i] = 7; moved.push(i);
+    } else if (G.blk[i] === 7) { G.blk[i] = 1; moved.push(i); }
   }
-  // nobody is caught: ships in ice move to open water, troops on melting ice step to the bank
-  for (const u of G.ents) {
-    if (u.k !== 1 || UT[u.t].air) continue;
-    const i = Math.floor(u.y) * N + Math.floor(u.x), v = G.blk[i];
-    const nav = !!UT[u.t].naval;
-    if ((nav && v === 7) || (!nav && !want && v === 1)) {
-      const sp = nearestTile(u.x, u.y, nav ? (k => G.blk[k] === 1) : (k => G.blk[k] === 0 || G.blk[k] === 4 || G.blk[k] === 5));
-      if (sp) { u.x = sp[0]; u.y = sp[1]; u.path = null; }
+  G.iceRg = [a, b];
+  const want = b > a;
+  // nobody is caught: ships on new ice move to open water, troops on thawing ice step to the bank
+  if (moved.length) {
+    const ch = new Set(moved);
+    for (const u of G.ents) {
+      if (u.k !== 1 || UT[u.t].air) continue;
+      const i = Math.floor(u.y) * N + Math.floor(u.x); if (!ch.has(i)) continue;
+      const v = G.blk[i], nav = !!UT[u.t].naval;
+      if ((nav && v === 7) || (!nav && v === 1)) {
+        const sp = nearestTile(u.x, u.y, nav ? (k => G.blk[k] === 1) : (k => G.blk[k] === 0 || G.blk[k] === 4 || G.blk[k] === 5));
+        if (sp) { u.x = sp[0]; u.y = sp[1]; u.path = null; }
+      }
     }
   }
-  if (typeof UI !== 'undefined' && UI.onIce) UI.onIce(want);
+  if (!!G.frozen !== want) { G.frozen = want; if (typeof UI !== 'undefined' && UI.onIce) UI.onIce(want); }
 }
 // a land unit standing on water, or on a tile it can't leave, is put on the nearest open land
 function rescueStuck() {
@@ -1944,7 +1996,7 @@ function updFarm(u, d, p, dt) {
   }
   u.anim = 3; u.act = 'farm'; u.carry = 'food';
   u.ft -= dt; if (u.ft <= 0) u.fx = null; // move to another spot on the plot now and then
-  const amt = GATHER.farm * (1 + 0.08 * p.e) * farmMult(f) * gatMul(p) * (1 + 0.15 * (p.tech.frm || 0)) * (seasonOf(G.t) === 3 ? 0.6 : 1) * dt;
+  const amt = GATHER.farm * (1 + 0.08 * p.e) * farmMult(f) * gatMul(p) * (1 + 0.15 * (p.tech.frm || 0)) * (1 - 0.4 * seasonLook(G.t).snow) * dt;
   u.carryA += amt;
   if (u.carryA >= 5) { if (p.ppl === 1) u.carryA *= 1.15; p.res.food += u.carryA; addGath(p, 'food', u.carryA); u.carryA = 0; u.dropFx = G.t; }
   f.crops = f.crops || []; f.crops[u.plot] = Math.min(1, (f.crops[u.plot] || 0) + dt * 0.03);

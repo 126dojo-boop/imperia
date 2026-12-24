@@ -360,9 +360,23 @@ const R = {
     const sw = clamp(vx0 + ox + vw, 0, this.tW) - sx, sh = clamp(vy0 + vh, 0, this.tH) - sy;
     if (sw > 0 && sh > 0 && !this.use3d) {
       c.drawImage(this.terrain, sx * ts, sy * ts, sw * ts, sh * ts, sx - ox, sy, sw, sh);
-      const sn = seasonOf(G.t);
-      if (sn === 3 || sn === 2) { c.fillStyle = sn === 3 ? 'rgba(235,242,255,0.4)' : 'rgba(210,140,40,0.10)'; c.fillRect(sx - ox, sy, sw, sh); }
-      if (iceDue(G.t)) { c.fillStyle = 'rgba(225,242,252,0.88)'; for (const i of iceTiles()) { const x = i % N, y = (i / N) | 0; const [qx, qy] = this.iso(x + 0.5, y + 0.5); if (qx < vx0 - 40 || qx > vx0 + vw + 40 || qy < vy0 - 40 || qy > vy0 + vh + 40) continue; c.beginPath(); c.moveTo(qx - HW, qy); c.lineTo(qx, qy + HH); c.lineTo(qx + HW, qy); c.lineTo(qx, qy - HH); c.fill(); } }
+      // the season's look, blended slowly into the next: snow over the ground, an autumn glow, a fresh spring green
+      const lk = this.look = seasonLook(G.t);
+      if (lk.snow > 0.01) { c.fillStyle = 'rgba(235,242,255,' + (0.42 * lk.snow).toFixed(3) + ')'; c.fillRect(sx - ox, sy, sw, sh); }
+      if (lk.gold > 0.01) { c.fillStyle = 'rgba(210,140,40,' + (0.11 * lk.gold).toFixed(3) + ')'; c.fillRect(sx - ox, sy, sw, sh); }
+      if (lk.fresh > 0.01) { c.fillStyle = 'rgba(120,210,90,' + (0.05 * lk.fresh).toFixed(3) + ')'; c.fillRect(sx - ox, sy, sw, sh); }
+      // the ice: grows out from the banks and melts back to them; the last few tiles at its edge are thin
+      const [ia, ib] = iceRange(G.t);
+      if (ib > ia) {
+        const O = iceOrder(), dn = iceCover(G.t).d;
+        for (let j = ia; j < ib; j++) {
+          const i = O[j], x = i % N, y = (i / N) | 0; const [qx, qy] = this.iso(x + 0.5, y + 0.5);
+          if (qx < vx0 - 40 || qx > vx0 + vw + 40 || qy < vy0 - 40 || qy > vy0 + vh + 40) continue;
+          const edge = dn > 0 ? ib - j : dn < 0 ? j - ia + 1 : 99;
+          c.fillStyle = 'rgba(225,242,252,' + (0.88 * Math.min(1, 0.25 + edge / 8)).toFixed(3) + ')';
+          c.beginPath(); c.moveTo(qx - HW, qy); c.lineTo(qx, qy + HH); c.lineTo(qx + HW, qy); c.lineTo(qx, qy - HH); c.fill();
+        }
+      }
     }
     const inView = (ix, iy, m) => ix > vx0 - m && ix < vx0 + vw + m && iy > vy0 - m && iy < vy0 + vh + m * 1.6;
 
@@ -382,7 +396,11 @@ const R = {
           const [px, py] = e.plots[i];
           if (typeof MODE !== 'undefined' && MODE === 'guest') { const on = G.ents.some(w => w.k === 1 && w.act === 'farm' && w.anim === 3 && inPlot(e, w.x, w.y) === i); e.crops[i] = clamp((e.crops[i] || 0) + (on ? 0.03 : -0.004) * this.dt, 0, 1); }
           const cr = e.crops[i] || 0, sp = plotSprite(cr < 0.2 ? 0 : cr < 0.6 ? 1 : 2, ep);
-          if (!this.use3d) for (let j = 0; j < pz; j++) for (let k = 0; k < pz; k++) { const [qx, qy] = this.iso(px + k + 0.5, py + j + 0.5); c.drawImage(sp.c, qx - sp.ax, qy - sp.ay, sp.w, sp.h); }
+          if (!this.use3d) for (let j = 0; j < pz; j++) for (let k = 0; k < pz; k++) {
+            const [qx, qy] = this.iso(px + k + 0.5, py + j + 0.5); c.drawImage(sp.c, qx - sp.ax, qy - sp.ay, sp.w, sp.h);
+            const lk = this.look;
+            if (lk && (lk.snow > 0.02 || lk.gold > 0.02)) { c.fillStyle = lk.snow > lk.gold ? 'rgba(240,246,255,' + (0.55 * lk.snow).toFixed(3) + ')' : 'rgba(220,170,60,' + (0.22 * lk.gold).toFixed(3) + ')'; c.beginPath(); c.moveTo(qx - HW, qy); c.lineTo(qx, qy + HH); c.lineTo(qx + HW, qy); c.lineTo(qx, qy - HH); c.fill(); }
+          }
           if (e.o === this.pid && !busy.has(i)) { // free field: numbered marker
             const [qx, qy] = this.iso(px + pz / 2, py + pz / 2);
             P(c, [[qx - HW * pz * 0.9, qy], [qx, qy + HH * pz * 0.9], [qx + HW * pz * 0.9, qy], [qx, qy - HH * pz * 0.9]], null, 'rgba(255,240,170,0.75)', 1.4);
@@ -628,6 +646,13 @@ const R = {
     else s = rockSprite(r.t, r.v);
     const sc = r.t === 'tree' ? 0.95 + (r.v % 7) * 0.03 : 1;
     c.drawImage(s.c, ix - s.ax * sc, iy - s.ay * sc + (r.t === 'tree' ? 6 : 4), s.w * sc, s.h * sc);
+    const lk = this.look;
+    if (lk && (r.t === 'tree' || r.t === 'berry')) {
+      const oy = r.t === 'tree' ? 6 : 4, ga = c.globalAlpha;
+      if (lk.gold > 0.02 && r.t === 'tree' && r.v % 6 < 3) { const t = treeSeason(r.v, 'a'); c.globalAlpha = ga * lk.gold; c.drawImage(t.c, ix - t.ax * sc, iy - t.ay * sc + oy, t.w * sc, t.h * sc); }
+      if (lk.snow > 0.02) { const t = r.t === 'tree' ? treeSeason(r.v, 'w') : bushSnow(); c.globalAlpha = ga * lk.snow; c.drawImage(t.c, ix - t.ax * sc, iy - t.ay * sc + oy, t.w * sc, t.h * sc); }
+      c.globalAlpha = ga;
+    }
   },
   drawProj(c, p, ix, iy, t) {
     const arc = { rock: 70, cannon: 30, stone: 18, arrow: 22, bolt: 12, rocket: 26, plasma: 10 }[p.kind] || 0;
