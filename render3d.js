@@ -1652,7 +1652,47 @@ const R3 = {
     });
   },
   // what each person wears, layer by layer: shirt or armour, sleeves, trousers or bare legs, boots, a tunic skirt, vest, apron, tabard, cloak, belt, and the hat
-  outfit(d, ci, id) {
+  // each people keeps the team colour but dresses its own way
+  outfit(d, ci, id) { return this.peopleStyle(this.outfit0(d, ci, id), d, ci, id || 0); },
+  peopleStyle(o, d, ci, id) {
+    const P = this.ppl, e = d.e || 0, r = d.role, col = COLORS[ci].c;
+    if (!(P >= 0) || r === 'spy' || r === 'prs' || r === 'prp' || d.big || d.naval || d.air) return o;
+    const bare = o.gear === 'hair' || o.gear === 'band' || o.gear === 'cap' || o.gear === 'fur' || o.gear === 'wild';
+    const wrk = r === 'wrk', space = e >= 5;
+    if (P === 0) { // builders: leather apron, tool belt with pouch, ochre cap
+      o.belt = '#5a3a1e'; o.pouch = true; o.straps = o.straps || '#6a4626';
+      if (wrk || !o.apron) o.apron = { c: space ? '#7a8490' : '#7a5030', len: wrk ? 0.34 : 0.2, m: 'L', bib: wrk };
+      if (bare) { o.gear = 'cap'; o.hatC = space ? '#e0a020' : '#b8862e'; }
+      if (o.legs && !space) o.legs = o.shin = '#6a4a2e';
+    } else if (P === 1) { // farmers: straw hat, undyed linen vest, rope belt
+      o.belt = '#b89a5a';
+      if (bare) { o.gear = 'cap'; o.hatC = '#d8b860'; }
+      if (!space) o.vest = { c: '#cdb88c', m: 'L' }; if (!wrk && !space) o.cloak = o.cloak || '#7a8a3a';
+      if (o.legs && !space) o.legs = o.shin = '#6e6438';
+    } else if (P === 2) { // warriors: dark red cloak, black leather, shoulder guards
+      o.cloak = space ? '#4a1a1a' : '#6a1c16'; o.belt = '#1a1410'; o.straps = o.straps || '#1a1410';
+      if (!wrk && !o.paul) o.paul = space ? '#8a96a2' : '#5a4a3a';
+      if (o.legs && !space) o.legs = o.shin = '#2a2220';
+      o.beard = e <= 3 && id % 2 === 0;
+    } else if (P === 3) { // horsemen: fur hat, long sash in the team colour, tall boots
+      if (bare || (e <= 2 && (o.gear === 'helmet' || o.gear === 'hard'))) { o.gear = 'fur'; o.hatC = '#5a3a22'; }
+      if (!wrk) o.cloak = o.cloak || '#6a4a2a';
+      o.tab = { c: col, w: 0.06, long: true }; o.boot = '#1e140c';
+      if (o.legs && !space) o.legs = o.shin = '#5a4632';
+      if (wrk && !o.vest) o.vest = { c: '#6a4a2a', m: 'L' };
+    } else if (P === 4) { // seafarers: navy jacket, white trousers, headband
+      if (bare) { o.gear = 'band'; }
+      o.belt = '#2a3a5a';
+      if (!space) { o.vest = { c: '#24365a', m: 'C' }; o.legs = o.shin = '#e8e2d0'; }
+      o.boot = '#1a1a22';
+    } else if (P === 5) { // scholars: long coat, gold belt, dark trousers
+      o.belt = '#c8a040'; o.skirt = { c: shade(o.top || col, -0.2), len: wrk ? 0.3 : 0.26, coat: true };
+      if (o.legs && !space) o.legs = o.shin = '#3a3a48';
+      if (bare && !wrk) { o.gear = 'cap'; o.hatC = '#2a2a3a'; }
+    }
+    return o;
+  },
+  outfit0(d, ci, id) {
     const col = COLORS[ci].c, e = d.e || 0, r = d.role, v = (id * 2654435761 >>> 0) % 1000 / 1000;
     const tone = c => shade(c, (v - 0.5) * 0.14), earth = ['#6a5038', '#5a4632', '#7a6448', '#4a3a2a', '#6e5a40'][id % 5];
     const o = { top: col, topM: 'C', sleeve: col, fore: col, legs: earth, shin: earth, boot: '#3a2616', shaft: false, skirt: null, vest: null, apron: null, tab: null, cloak: null, belt: '#4a3420', pouch: false, straps: null, gear: 'hair', hatC: '#3a2c1e', paul: null, beard: false, hair: true };
@@ -1997,7 +2037,7 @@ const R3 = {
       base.compose(v, q, s);
       const ph = t * (d.role === 'cav' ? 9 : 8) + e.id * 1.7;
       const moving = e.anim === 1;
-      this.hair = HAIR[e.id % 6]; this.skin = SKIN[(e.id * 7) % 5];
+      this.hair = HAIR[e.id % 6]; this.skin = SKIN[(e.id * 7) % 5]; { const pl = G.players[e.o]; this.ppl = pl && pl.ppl != null ? pl.ppl : -1; }
       if (d.big) {
         const ride = this.vehicle(base, d, ci, ph, moving, e.anim === 2);
         if (ride) { const rb = new THREE.Matrix4().makeTranslation(0, ride === 'ride0' ? 0.05 : 0.0, ride === 'ride0' ? -0.25 : -0.02).premultiply(base); this.human(rb, d.role === 'cav' || d.role === 'har' ? Object.assign({}, d, { role: d.role === 'cav' ? 'inf' : 'rng' }) : d, ci, e.anim === 2 ? 2 : 0, ph, null, null, ride === 'ride', e.id); }
