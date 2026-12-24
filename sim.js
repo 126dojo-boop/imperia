@@ -16,7 +16,7 @@ function newGame(seed, slots, opt) {
       tm: s.tm | 0, aim: {}, stats: newStats(), ppl: s.ppl != null && s.ppl >= 0 ? s.ppl | 0 : Math.floor(mulberry32(seed + i * 7919)() * PEOPLES.length),
     })),
   };
-  G.N = N; G.sz = opt.sz | 0; G.sea = opt.sea == null ? 1 : opt.sea | 0; G.seaOff = 0; G.sea2 = 1; G.dn = opt.dn == null ? 1 : opt.dn | 0;
+  G.N = N; G.sz = opt.sz | 0; G.sea = opt.sea == null ? 1 : opt.sea | 0; G.seaOff = 0; G.sea2 = 1; G.dayOff = DAY_SEA; G.dn = opt.dn == null ? 1 : opt.dn | 0;
   G.speed = [0.6, 1, 1.6][clamp(opt.spd == null ? 1 : opt.spd | 0, 0, 2)];
   G.towerMax = TOWER_LIMITS[clamp(opt.tw | 0, 0, TOWER_LIMITS.length - 1)];
   G.popMax = POP_LIMITS[clamp(opt.pop == null ? 2 : opt.pop | 0, 0, POP_LIMITS.length - 1)];
@@ -33,6 +33,9 @@ function allied(a, b) { if (a === b) return true; if (a == null || b == null || 
 // ---- seasons and day and night (both follow the game clock, so every phone in a room shows the same) ----
 const SEASON_LEN = 360, SEASON_TR = 90, SEASONS = ['გაზაფხული', 'ზაფხული', 'შემოდგომა', 'ზამთარი'];
 const DAY_LEN = 360; // 4 min day, 20 s dusk, 80 s night, 20 s dawn
+// the day clock runs DAY_SEA seconds ahead of the season clock, so every season's slow change (its last 90 s) and the
+// river freezing and melting all fall in daylight; a new game starts in spring, mid-morning, with dusk at 2:10
+const DAY_SEA = 110;
 // the season clock: a game saved when seasons were 3 minutes long keeps its place in the year (seaOff)
 function seaClock(t) { return t + (G && G.seaOff || 0); }
 function seasonOf(t) { return G && G.sea ? Math.floor(seaClock(t) / SEASON_LEN) % 4 : 1; }
@@ -49,7 +52,7 @@ function seasonLook(t) {
 // 1 at noon, 0 at deepest night
 function daylight(t) {
   if (!G || !G.dn) return 1;
-  const x = ((t % DAY_LEN) + DAY_LEN) % DAY_LEN;
+  const d = t + (G.dayOff || 0), x = ((d % DAY_LEN) + DAY_LEN) % DAY_LEN;
   if (x < 240) return 1; if (x < 260) return 1 - (x - 240) / 20; if (x < 340) return 0; return (x - 340) / 20;
 }
 // the river freezes bit by bit after winter starts (from the banks out) and melts bit by bit before it ends (the banks first);
@@ -94,8 +97,67 @@ function iceRange(t) {
   const { c, d } = iceCover(t), n = iceOrder().length, m = Math.round(c * n);
   return d < 0 ? [n - m, n] : [0, m];
 }
+// how the ice looks (not where troops can walk, which goes by whole tiles): a soft field on a grid of ICE_R cells a tile.
+// Each ice tile fades in over the few tiles ahead of the freezing edge (and out behind the melting one); the field is smoothed
+// over the water only, so it stays joined to the bank and the open-water edge is rounded and a little ragged.
+// a2: alpha for the flat 2D picture (water cells only); a3: the same reaching a little under the banks, for the 3D sheet of ice.
+// Worked out again at most once a second of game time, and only while the ice is growing or melting.
+const ICE_R = 4; // cells a tile (3 on the biggest maps, to keep the work small)
+function iceField(t) {
+  if (!G || !G.sea) return null;
+  const { c, d } = iceCover(t), O = iceOrder(), n = O.length;
+  if (!(c > 0) || !n) return null;
+  const q = Math.floor(t), F0 = G._iceF;
+  if (F0 && F0.q === q && F0.seed === G.seed && F0.N === N) return F0;
+  if (F0 && F0.seed === G.seed && F0.N === N && F0.c === c && F0.d === d) { F0.q = q; return F0; }
+  const m = c * n, A = new Float32Array(N * N), RAMP = 6;
+  for (let j = 0; j < n; j++) {
+    const a = d < 0 ? (j - (n - m) + RAMP / 2) / RAMP : d > 0 ? (m - j + RAMP / 2) / RAMP : 1;
+    if (a > 0) A[O[j]] = Math.min(1, a);
+  }
+  // the box around all the ice tiles, with room for the smoothing
+  if (!G._iceBox) { let x0 = N, y0 = N, x1 = 0, y1 = 0; for (const i of O) { const x = i % N, y = (i / N) | 0; if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; } G._iceBox = [Math.max(0, x0 - 1), Math.max(0, y0 - 1), Math.min(N - 1, x1 + 1), Math.min(N - 1, y1 + 1)]; }
+  const [bx0, by0, bx1, by1] = G._iceBox, R = N > 96 ? 3 : ICE_R, W = (bx1 - bx0 + 1) * R, H = (by1 - by0 + 1) * R, S = W * H;
+  const val = new Float32Array(S), wat = new Float32Array(S);
+  for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) { const ti = (by0 + ((v / R) | 0)) * N + bx0 + ((u / R) | 0); if (G.ter[ti] === 4) { wat[v * W + u] = 1; val[v * W + u] = A[ti]; } }
+  // box blur along rows, then columns, twice (close to a soft round blur), of the ice and of the water mask
+  const tmp = new Float32Array(S), r = 3;
+  const blur = (src) => {
+    for (let pass = 0; pass < 2; pass++) {
+      for (let v = 0; v < H; v++) { let acc = 0; const o = v * W; for (let u = -r; u <= r; u++) acc += src[o + Math.min(W - 1, Math.max(0, u))]; for (let u = 0; u < W; u++) { tmp[o + u] = acc / (2 * r + 1); acc += src[o + Math.min(W - 1, u + r + 1)] - src[o + Math.max(0, u - r)]; } }
+      for (let u = 0; u < W; u++) { let acc = 0; for (let v = -r; v <= r; v++) acc += tmp[Math.min(H - 1, Math.max(0, v)) * W + u]; for (let v = 0; v < H; v++) { src[v * W + u] = acc / (2 * r + 1); acc += tmp[Math.min(H - 1, v + r + 1) * W + u] - tmp[Math.max(0, v - r) * W + u]; } }
+    }
+  };
+  const bw = Float32Array.from(wat); blur(val); blur(bw);
+  const a2 = new Uint8ClampedArray(S), sh = new Float32Array(S);
+  for (let k = 0; k < S; k++) {
+    const f = bw[k] > 0.02 ? val[k] / bw[k] : 0, u = k % W, v = (k / W) | 0;
+    const nz = ((((u + bx0 * R) * 374761393 + (v + by0 * R) * 668265263) ^ (G.seed | 0)) >>> 0) % 1000 / 1000 - 0.5;
+    let e = (f + nz * 0.18 - 0.2) / 0.4; e = e < 0 ? 0 : e > 1 ? 1 : e * e * (3 - 2 * e);
+    sh[k] = e * (0.55 + 0.45 * Math.min(1, f));
+    if (wat[k]) a2[k] = Math.round(255 * sh[k]);
+  }
+  // for 3D: the same reaching three cells (three quarters of a tile) under the banks, where the ground hides it (worked out when asked)
+  const a3 = () => {
+    if (F.A3) return F.A3;
+    const w0 = new Float32Array(S), out = new Uint8ClampedArray(S);
+    for (let k = 0; k < S; k++) if (wat[k]) w0[k] = sh[k];
+    for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) { let mx = 0; for (let i = Math.max(0, u - 3); i <= Math.min(W - 1, u + 3); i++) if (w0[v * W + i] > mx) mx = w0[v * W + i]; tmp[v * W + u] = mx; }
+    for (let u = 0; u < W; u++) for (let v = 0; v < H; v++) { let mx = 0; for (let j = Math.max(0, v - 3); j <= Math.min(H - 1, v + 3); j++) if (tmp[j * W + u] > mx) mx = tmp[j * W + u]; out[v * W + u] = Math.round(255 * mx); }
+    return (F.A3 = out);
+  };
+  const F = { q, c, d, seed: G.seed, N, R, x0: bx0 * R, y0: by0 * R, w: W, h: H, a2, a3, ver: (F0 ? F0.ver : 0) + 1 };
+  return (G._iceF = F);
+}
 function seasonTick() {
   if (!G.sea) return;
+  // a game saved before the clocks were set apart: the day runs a quarter faster until it is in step, so nothing jumps
+  if (G.dn) {
+    const dt = G.t - (G.dnT == null ? G.t : G.dnT); G.dnT = G.t;
+    const want = (((G.seaOff || 0) + DAY_SEA) % DAY_LEN + DAY_LEN) % DAY_LEN, have = (((G.dayOff || 0) % DAY_LEN) + DAY_LEN) % DAY_LEN;
+    const diff = ((want - have) % DAY_LEN + DAY_LEN) % DAY_LEN;
+    if (diff > 0.01 && dt > 0) G.dayOff = (G.dayOff || 0) + Math.min(diff, dt * 0.25);
+  }
   const [a, b] = iceRange(G.t), was = G.iceRg;
   if (was && was[0] === a && was[1] === b) return;
   const O = iceOrder(), on = (j, r) => r && j >= r[0] && j < r[1];

@@ -196,7 +196,7 @@ const UI = {
     this.layoutTop();
     // a season or the ice is about to change: say so once
     if (G.sea && MODE !== 'demo') {
-      const sn = seasonOf(G.t); if (this.lastSea !== sn) { if (this.lastSea != null) this.toast(SEASONS[sn] + (sn === 3 ? ': ფერმები ნაკლებს იძლევა, მალე მდინარე გაიყინება' : sn === 0 ? ': ყინული დადნა' : ''), sn === 3 ? 'big' : undefined); this.lastSea = sn; }
+      const sn = seasonOf(G.t); if (this.lastSea !== sn) { if (this.lastSea != null) this.toast(SEASONS[sn] + (sn === 3 ? ': ფერმები ნაკლებს იძლევა, მალე მდინარე გაიყინება' : ''), sn === 3 ? 'big' : undefined); this.lastSea = sn; }
       const toMelt = iceMeltIn(G.t);
       if (G.frozen !== undefined && toMelt < 20 && !this.meltWarned) { this.meltWarned = true; this.toast('ყინული 20 წამში დნობას იწყებს, ნაპირებიდან: ჯარი ყინულიდან გაიყვანე', 'alert'); }
       if (!iceDue(G.t)) this.meltWarned = false;
@@ -906,7 +906,7 @@ const SAVE = {
   save(live) {
     if (MODE !== 'sp' || !G || UI.over) return;
     try {
-      const skip = new Set(['m', 'resChanged', 'proj', 'shots', 'deaths', 'gone', 'alerts', 'heroes']);
+      const skip = new Set(['m', 'resChanged', 'proj', 'shots', 'deaths', 'gone', 'alerts', 'heroes', '_iceF', '_iceBox']);
       const g = {};
       for (const k in G) { if (skip.has(k)) continue; const v = G[k]; g[k] = ArrayBuffer.isView(v) ? Array.from(v) : v; }
       const data = { v: this.V, at: Date.now(), live: live !== false, g, cam: [R.cam.x, R.cam.y, R.cam.z], seen: Array.from(R.seen), groups: UI.groups };

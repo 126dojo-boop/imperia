@@ -362,20 +362,21 @@ const R = {
       c.drawImage(this.terrain, sx * ts, sy * ts, sw * ts, sh * ts, sx - ox, sy, sw, sh);
       // the season's look, blended slowly into the next: snow over the ground, an autumn glow, a fresh spring green
       const lk = this.look = seasonLook(G.t);
-      if (lk.snow > 0.01) { c.fillStyle = 'rgba(235,242,255,' + (0.42 * lk.snow).toFixed(3) + ')'; c.fillRect(sx - ox, sy, sw, sh); }
+      if (lk.snow > 0.01) { c.fillStyle = 'rgba(235,242,255,' + (0.52 * lk.snow).toFixed(3) + ')'; c.fillRect(sx - ox, sy, sw, sh); }
       if (lk.gold > 0.01) { c.fillStyle = 'rgba(210,140,40,' + (0.11 * lk.gold).toFixed(3) + ')'; c.fillRect(sx - ox, sy, sw, sh); }
       if (lk.fresh > 0.01) { c.fillStyle = 'rgba(120,210,90,' + (0.05 * lk.fresh).toFixed(3) + ')'; c.fillRect(sx - ox, sy, sw, sh); }
-      // the ice: grows out from the banks and melts back to them; the last few tiles at its edge are thin
-      const [ia, ib] = iceRange(G.t);
-      if (ib > ia) {
-        const O = iceOrder(), dn = iceCover(G.t).d;
-        for (let j = ia; j < ib; j++) {
-          const i = O[j], x = i % N, y = (i / N) | 0; const [qx, qy] = this.iso(x + 0.5, y + 0.5);
-          if (qx < vx0 - 40 || qx > vx0 + vw + 40 || qy < vy0 - 40 || qy > vy0 + vh + 40) continue;
-          const edge = dn > 0 ? ib - j : dn < 0 ? j - ia + 1 : 99;
-          c.fillStyle = 'rgba(225,242,252,' + (0.88 * Math.min(1, 0.25 + edge / 8)).toFixed(3) + ')';
-          c.beginPath(); c.moveTo(qx - HW, qy); c.lineTo(qx, qy + HH); c.lineTo(qx + HW, qy); c.lineTo(qx, qy - HH); c.fill();
+      // the ice: one soft picture over the river, grown from the banks out and melted back to them (iceField in sim.js)
+      const IF = iceField(G.t);
+      if (IF) {
+        if (!this.iceCv || this.iceVer !== IF.ver || this.iceF !== IF) {
+          const cv = this.iceCv || (this.iceCv = document.createElement('canvas'));
+          if (cv.width !== IF.w || cv.height !== IF.h) { cv.width = IF.w; cv.height = IF.h; }
+          const x = cv.getContext('2d'), im = x.createImageData(IF.w, IF.h), D = im.data;
+          for (let k = 0; k < IF.a2.length; k++) { const a = IF.a2[k]; if (!a) continue; const o = k * 4, sh = ((k * 2654435761) >>> 28) - 8; D[o] = 222 + sh; D[o + 1] = 238 + sh; D[o + 2] = 250; D[o + 3] = Math.round(a * 0.9); }
+          x.putImageData(im, 0, 0); this.iceVer = IF.ver; this.iceF = IF;
         }
+        c.save(); c.transform(HW / IF.R, HH / IF.R, -HW / IF.R, HH / IF.R, 0, 0); c.imageSmoothingEnabled = true;
+        c.drawImage(this.iceCv, IF.x0, IF.y0, IF.w, IF.h); c.restore();
       }
     }
     const inView = (ix, iy, m) => ix > vx0 - m && ix < vx0 + vw + m && iy > vy0 - m && iy < vy0 + vh + m * 1.6;

@@ -1413,16 +1413,28 @@ const R3 = {
       if (m && m.emissive) m.emissive.setRGB(0.55 * lk.snow, 0.59 * lk.snow, 0.64 * lk.snow);
       this.tintProps(lk);
     }
-    const [ia, ib] = iceRange(G.t), n = iceOrder().length;
-    if (ib > ia && (!this.ice || this.ice.userData.N !== N || this.ice.userData.seed !== G.seed || this.ice.userData.n !== n)) {
-      if (this.ice) this.scene.remove(this.ice);
-      const pos = []; // the ice lies a little above the water sheet (-0.1), so the two never flicker
-      for (const i of iceOrder()) { const x = i % N, y = (i / N) | 0, h = -0.075; pos.push(x, h, y, x, h, y + 1, x + 1, h, y, x + 1, h, y, x, h, y + 1, x + 1, h, y + 1); }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
-      this.ice = new THREE.Mesh(g, this.stdMat({ color: '#e4f3fb', roughness: 0.25, metalness: 0.05, transparent: true, opacity: 0.92, side: THREE.DoubleSide }));
-      this.ice.receiveShadow = true; this.ice.userData = { N, seed: G.seed, n }; this.scene.add(this.ice);
+    // the ice: a flat sheet over the river's box, shaped by a soft picture (iceField in sim.js) that reaches a little under
+    // the banks, so it meets the shore with no strip of water; it lies a little above the water sheet (-0.1) so they never flicker
+    const IF = iceField(G.t);
+    if (IF && (!this.ice || this.ice.userData.F0 !== IF.R + '_' + IF.x0 + '_' + IF.y0 + '_' + IF.w + '_' + IF.h + '_' + G.seed)) {
+      if (this.ice) { this.scene.remove(this.ice); this.ice.geometry.dispose(); this.ice.material.alphaMap && this.ice.material.alphaMap.dispose(); }
+      const R = IF.R, g = new THREE.PlaneGeometry(IF.w / R, IF.h / R); g.rotateX(-Math.PI / 2); g.translate(IF.x0 / R + IF.w / R / 2, -0.075, IF.y0 / R + IF.h / R / 2);
+      const tex = new THREE.DataTexture(new Uint8Array(IF.w * IF.h * 4), IF.w, IF.h, THREE.RGBAFormat);
+      tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter; tex.flipY = false;
+      const mat = this.stdMat({ color: '#e6f4fc', roughness: 0.22, metalness: 0.05, transparent: true, depthWrite: false, alphaMap: tex, side: THREE.DoubleSide });
+      this.ice = new THREE.Mesh(g, mat); this.ice.receiveShadow = true; this.ice.renderOrder = 1;
+      this.ice.userData = { F0: IF.R + '_' + IF.x0 + '_' + IF.y0 + '_' + IF.w + '_' + IF.h + '_' + G.seed, ver: -1 };
+      this.scene.add(this.ice);
     }
-    if (this.ice) { this.ice.visible = ib > ia; if (ib > ia) this.ice.geometry.setDrawRange(ia * 6, (ib - ia) * 6); }
+    if (this.ice) {
+      this.ice.visible = !!IF;
+      if (IF && this.ice.userData.ver !== IF.ver) {
+        const a = IF.a3(), tex = this.ice.material.alphaMap, D = tex.image.data, W = IF.w, H = IF.h;
+        // the plane's texture runs top row = far edge after rotateX; write rows so cell (u,v) lands on tile (u,v)
+        for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) { const k = v * W + u, o = ((H - 1 - v) * W + u) * 4, x = Math.round(a[k] * 0.93); D[o] = D[o + 1] = D[o + 2] = x; D[o + 3] = 255; }
+        tex.needsUpdate = true; this.ice.userData.ver = IF.ver;
+      }
+    }
   },
   // trees and berry bushes take the season's colour: each instance's own shade times the season's tint
   // multipliers on the leaves' colour (in linear light, where leaf green is mostly green): a autumn, w winter
