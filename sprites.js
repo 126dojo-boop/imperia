@@ -3259,31 +3259,224 @@ const B2T = (() => {
     flagP(c, 1.2, 0.6, 0, 26, col, { pole: '#e8e8e8' }); flagP(c, 0.6, 1.2, 0, 26, col, { pole: '#e8e8e8' });
   }
   // ================= WALL PIECE / GATE (1x1, joins its neighbours) =================
-  const WALLM = [{ c: '#8a6440', t: 'plank' }, M.adobe, M.ashlar, { c: '#b4ab98', t: 'ashlar' }, M.conc, M.fut];
-  function wallPiece(c, e, col, gate) {
-    const h = gate ? 24 : 18, m = WALLM[e], a = 0.5;
-    shBox(-a, -a, a, a, h); shFlush(c, 0.22);
-    if (e === 0) {
-      const F = bx(c, -a, -a, a, a, 0, h - 4, m, '#6e4a2c');
-      for (let y = -a + 0.06; y < a; y += 0.125) for (let x = -a + 0.06; x < a; x += 0.125) { const b = Wt(x, y, h - 4); P(c, [[b[0] - 2.6, b[1] + 0.6], [b[0], b[1] - 5], [b[0] + 2.6, b[1] + 0.6]], (Math.round((x + y) * 8) % 2) ? '#a8845a' : '#94704a', 'rgba(60,35,15,0.45)', 0.4); }
-      fl(c, F.L, 0, 4, 1, 4, '#4e341c', 1.4); fl(c, F.R, 0, 4, 1, 4, '#3a2412', 1.4);
-      if (gate) for (const Fc of [F.L, F.R]) { doorF(c, Fc, 0.22, 0.56, 15, 0, { col: '#5a3a1e' }); fl(c, Fc, 0.2, 15, 0.8, 15, '#3a2412', 2); fl(c, Fc, 0.22, 2, 0.78, 12, '#3a2412', 0.9); banner(c, Fc, 0.42, 16, 0.16, 6, col); }
-      return;
-    }
-    const F = bx(c, -a, -a, a, a, 0, h, m, shade(m.c, 0.12));
-    if (e === 5) { fl(c, F.L, 0, h - 1, 1, h - 1, 'rgba(70,220,240,0.9)', 1.6); fl(c, F.R, 0, h - 1, 1, h - 1, 'rgba(70,220,240,0.9)', 1.6); }
-    else if (e === 4) { for (const [p, q] of [[[-a + 0.1, -a + 0.1], [a - 0.1, -a + 0.1]], [[-a + 0.1, a - 0.1], [a - 0.1, a - 0.1]]]) { LN(c, Wt(p[0], p[1], h + 4), Wt(q[0], q[1], h + 4), '#6a6e74', 0.6); for (let t = 0; t <= 1; t += 0.25) LN(c, Wt(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, h), Wt(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, h + 5), '#4a4e54', 0.9); } }
-    else if (e === 3) { fl(c, F.L, 0, h - 3, 1, h - 3, 'rgba(255,255,255,0.35)', 1); fl(c, F.R, 0, h - 3, 1, h - 3, 'rgba(255,255,255,0.25)', 1); }
-    else for (const [x, y] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]].sort((p, q) => p[0] + p[1] - q[0] - q[1])) bx(c, x - 0.08, y - 0.08, x + 0.08, y + 0.08, h, 4, m, shade(m.c, 0.12));
-    if (gate) for (const Fc of [F.L, F.R]) {
-      doorF(c, Fc, 0.26, 0.48, 15, e, { arch: e <= 3, col: e >= 4 ? '#4a5058' : '#4a2e16' });
-      if (e >= 2 && e <= 3) { for (let u = 0.3; u < 0.72; u += 0.07) fl(c, Fc, u, 1, u, 13, 'rgba(30,30,30,0.6)', 0.6); }
-      banner(c, Fc, 0.42, 16.5, 0.16, 6, col, { emb: false });
-      if (e === 5) fl(c, Fc, 0.26, 7, 0.74, 7, 'rgba(70,220,240,0.9)', 1.4);
+  // A wall piece is a thin wall, taller than a person, reaching out to the joined neighbours (mask 1 +x, 2 -x, 4 +y, 8 -y):
+  // a palisade of pointed logs, mud brick, stone with merlons on both sides, a lighter wall on a sloped foot,
+  // concrete with barbed wire, white panels with a glowing band. Heights in px (a person is about 41).
+  const WH2 = [54, 50, 52, 54, 56, 58], WT2 = [0.3, 0.42, 0.48, 0.5, 0.34, 0.3];
+  const WALLM = [M.log, M.adobe, { c: '#a39a88', t: 'ashlar' }, { c: '#b4ab98', t: 'ashlar' }, M.conc, M.fut];
+  const jit = a => Math.sin(a * 91.7 + 3.1) * 0.5 + 0.5;
+  const STOPS = [-0.375, -0.125, 0.125, 0.375]; // merlons every quarter tile, lined up from piece to piece
+  const plain = col => ({ c: col, t: 'plain' });
+  function logs2d(c, pts) { // upright pointed logs [x, y, height, base], drawn back to front
+    pts.sort((p, q) => p[0] + p[1] - q[0] - q[1]);
+    for (const [x, y, hh, z0] of pts) {
+      const p = W(x, y, z0 || 0), top = p[1] - hh, r = 2.4;
+      const g = c.createLinearGradient(p[0] - r, 0, p[0] + r, 0); g.addColorStop(0, '#9a7048'); g.addColorStop(0.45, '#7a5232'); g.addColorStop(1, '#4a3019');
+      c.beginPath(); c.moveTo(p[0] - r, p[1] + 1); c.lineTo(p[0] - r, top); c.lineTo(p[0], top - 5); c.lineTo(p[0] + r, top); c.lineTo(p[0] + r, p[1] + 1); c.closePath();
+      c.fillStyle = g; c.fill(); c.strokeStyle = 'rgba(40,24,10,0.6)'; c.lineWidth = 0.5; c.stroke();
+      P(c, [[p[0] - r, top], [p[0], top - 5], [p[0] + r * 0.15, top + 0.5]], '#c39a68');
+      L(c, p[0] - r * 0.4, top + 3, p[0] - r * 0.4, p[1] - 2, 'rgba(255,230,190,0.18)', 0.6);
     }
   }
-  function wall(c, e, col) { wallPiece(c, e, col, false); }
-  function gate(c, e, col) { wallPiece(c, e, col, true); }
+  function rubble2d(c, pts, m) { for (const [x, y, s] of pts) bx(c, x - s, y - s * 0.8, x + s, y + s * 0.8, 0, s * 26, m); }
+  // one straight part of a piece: rectangle x0..x1, y0..y1 around the wall's centre line
+  function wallSeg2d(c, e, s, dmg, si) {
+    const [x0, y0, x1, y1] = s, T = WT2[e], m = WALLM[e], ax = x1 - x0 >= y1 - y0, H = Math.round(WH2[e] * (dmg && si % 2 ? 0.84 : 1));
+    const a0 = ax ? x0 : y0, a1 = ax ? x1 : y1, at = (a, w) => ax ? [a, w] : [w, a];
+    const wide = d => ax ? [x0, y0 - d, x1, y1 + d] : [x0 - d, y0, x1 + d, y1];
+    const box = (r, z0, h, mm, top) => bx(c, r[0], r[1], r[2], r[3], z0, h, mm, top);
+    const stops = STOPS.filter(a => a > a0 + 0.04 && a < a1 - 0.04).filter((a, i) => !dmg || i % 2 === 0);
+    const merl = (a, w, ha, hw, z, h, mm) => { const [x, y] = at(a, w), dx = ax ? ha : hw, dy = ax ? hw : ha; bx(c, x - dx, y - dy, x + dx, y + dy, z, h, mm); };
+    if (e === 0) {
+      box(wide(0.07), 0, 3, plain('#6e5a3a'));
+      const pts = []; for (let k = 0; k < 8; k++) { const a = -0.4375 + k * 0.125; if (a < a0 - 0.01 || a > a1 + 0.01) continue; const [x, y] = at(a, 0); pts.push([x, y, dmg && k % 3 === 1 ? 30 : H - 4 + jit(a * (ax ? 1 : 1.7)) * 6, 2]); }
+      logs2d(c, pts); return;
+    }
+    if (e === 1) {
+      box(wide(0.025), 0, 5, { c: '#a88a5e', t: 'adobe' });
+      const F = box(s, 5, H - 5, m); fl(c, F.L, 0, H - 6, 1, H - 6, 'rgba(255,240,210,0.25)', 0.8);
+      for (const a of stops) { merl(a, 0, 0.065, T * 0.28, H, 6, m); merl(a, 0, 0.032, T * 0.14, H + 6, 3, m); }
+      return;
+    }
+    if (e === 2 || e === 3) {
+      if (e === 2) box(wide(0.04), 0, 7, { c: '#8a8478', t: 'stone' }); else box(wide(0.08), 0, 14, { c: '#a69d8a', t: 'stone' });
+      const z0 = e === 2 ? 7 : 14, F = box(s, z0, H - z0, m);
+      fl(c, F.L, 0, H - z0 - 8, 1, H - z0 - 8, 'rgba(255,255,255,0.22)', 0.9); fl(c, F.R, 0, H - z0 - 8, 1, H - z0 - 8, 'rgba(255,255,255,0.14)', 0.9);
+      if (dmg) { const p = F.L.f(0.55, H - z0); LN(c, p, F.L.f(0.62, H - z0 - 10), 'rgba(30,20,10,0.6)', 0.8); LN(c, F.L.f(0.62, H - z0 - 10), F.L.f(0.5, H - z0 - 22), 'rgba(30,20,10,0.6)', 0.8); }
+      for (const sw of [-1, 1]) { // back row, then the front row
+        const w = sw * (T / 2 - 0.055);
+        if (e === 3) { const [px, py] = at((a0 + a1) / 2, w), la = (a1 - a0) / 2; bx(c, ax ? px - la : px - 0.05, ax ? py - 0.05 : py - la, ax ? px + la : px + 0.05, ax ? py + 0.05 : py + la, H, 4, m); }
+        for (const a of stops) merl(a, w, e === 2 ? 0.075 : 0.09, 0.055, e === 2 ? H : H + 4, e === 2 ? 9 : 5, m);
+      }
+      return;
+    }
+    if (e === 4) {
+      box(wide(0.03), 0, 4, M.concD);
+      const F = box(s, 4, H - 4, m); box(wide(0.025), H, 2, plain('#c4c3bc'));
+      for (const a of STOPS) if (a > a0 && a < a1) { const [x, y] = at(a, 0), p = W(x, y, H + 2); L(c, p[0], p[1], p[0], p[1] - 11, '#4a4e54', 1); }
+      for (const z of [H + 5, H + 8.5, H + 12]) { const p = W(...at(a0, 0), z), q = W(...at(a1, 0), z); L(c, p[0], p[1], q[0], q[1], 'rgba(70,74,80,0.9)', 0.6); for (let t = 0.1; t < 1; t += 0.2) { const r = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; L(c, r[0] - 0.9, r[1] - 0.9, r[0] + 0.9, r[1] + 0.9, 'rgba(70,74,80,0.9)', 0.5); } }
+      if (dmg) fl(c, F.L, 0.4, H - 6, 0.48, 10, 'rgba(40,40,40,0.5)', 0.8);
+      return;
+    }
+    const F = box(s, 0, H, m); box(wide(0.015), H, 2.5, plain('#c8d2dc'));
+    { const p = W(...at(a0, 0), H + 2.6), q = W(...at(a1, 0), H + 2.6); L(c, p[0], p[1], q[0], q[1], 'rgba(120,240,255,0.95)', 1.1); }
+    if (dmg) fl(c, F.L, 0.3, H - 4, 0.42, 14, 'rgba(40,60,70,0.5)', 0.8);
+  }
+  // the stronger post at an end, a corner or a crossing
+  function wallPost2d(c, e, dmg) {
+    const T = WT2[e], H = WH2[e], m = WALLM[e];
+    if (e === 0) { cyl(c, 0, 0, 0.1, 0, H + 8, M.log); cone(c, 0, 0, 0.12, H + 8, 7, { c: '#a07a48', t: 'plank' }); return; }
+    if (e === 1) { const a = T / 2 + 0.06; bx(c, -a, -a, a, a, 0, H + 8, m); if (!dmg) merlons(c, -a, -a, a, a, H + 8, m, { w: 0.08, st: 0.3, h: 5 }); return; }
+    if (e === 2) { const a = T / 2 + 0.08; bx(c, -a, -a, a, a, 0, H + 8, { c: '#948b79', t: 'ashlar' }); bx(c, -a - 0.03, -a - 0.03, a + 0.03, a + 0.03, H + 8, 3, { c: '#a39a88', t: 'plain' }); if (!dmg) merlons(c, -a - 0.03, -a - 0.03, a + 0.03, a + 0.03, H + 11, m, { w: 0.09, st: 0.3, h: 7 }); return; }
+    if (e === 3) { const r = T / 2 + 0.09; cyl(c, 0, 0, r, 0, H + 8, m); cone(c, 0, 0, r + 0.03, H + 8, 9, { c: '#6f7c8a', t: 'plain' }); return; }
+    if (e === 4) { const a = T / 2 + 0.05; bx(c, -a, -a, a, a, 0, H + 7, m); const p = W(0, 0, H + 7); L(c, p[0], p[1], p[0], p[1] - 7, '#3a3a3a', 1); C(c, p[0], p[1] - 8, 1.8, '#fff2b0', 'rgba(0,0,0,0.4)', 0.4); return; }
+    const a = T / 2 + 0.05; bx(c, -a, -a, a, a, 0, H + 12, m); bx(c, -0.05, -0.05, 0.05, 0.05, H + 12, 5, plain('#57e8ff'));
+  }
+  function wall2(c, e, mask, dmg) {
+    K.seed(777 + e * 31 + mask * 7 + dmg);
+    const T = WT2[e], t = T / 2, segs = [];
+    if (mask === 3) segs.push([-0.5, -t, 0.5, t]);
+    else if (mask === 12) segs.push([-t, -0.5, t, 0.5]);
+    else { // back to front: the north arm, the west arm, the post, the east arm, the south arm
+      if (mask & 8) segs.push([-t, -0.5, t, -t]);
+      if (mask & 2) segs.push([-0.5, -t, -t, t]);
+      segs.push(null);
+      if (mask & 1) segs.push([t, -t, 0.5, t]);
+      if (mask & 4) segs.push([-t, t, t, 0.5]);
+    }
+    for (const s of segs) if (s) shBox(s[0], s[1], s[2], s[3], WH2[e]); else shBox(-t - 0.06, -t - 0.06, t + 0.06, t + 0.06, WH2[e] + 8);
+    shFlush(c, 0.24);
+    let si = 0; for (const s of segs) { if (s) wallSeg2d(c, e, s, dmg, si++); else wallPost2d(c, e, dmg); }
+    if (dmg) rubble2d(c, [[0.2, t + 0.1, 0.05], [-0.15, t + 0.14, 0.035], [t + 0.12, -0.2, 0.04]], e === 0 ? M.log : e >= 4 ? M.concD : { c: '#8d877c', t: 'plain' });
+  }
+  // ---- gates: a gateway in the wall that a rider passes under, two leaves that swing open to the back, towers at the two ends ----
+  // drawn in the piece's own frame: u along the wall, w across it (+w faces the viewer); the back layer (left jamb, first tower)
+  // goes under the people walking through, the front layer (the arch, the right side, the second tower) over them
+  const GT2 = { T: 0.6, Hs: 50, RZ: 15.7, Hg: 82, Ht: 104, hu: 0.365, hw: 0.1 }; // the leaves hang near the front and open flat against the gateway's sides
+  const GM = [M.log, M.adobe, { c: '#a39a88', t: 'ashlar' }, { c: '#b4ab98', t: 'ashlar' }, M.conc, M.fut];
+  const archE = e => e >= 1 && e <= 3;
+  const holeTop = (e, u) => archE(e) ? GT2.Hs + GT2.RZ * Math.sqrt(Math.max(0, 1 - (u / 0.4) * (u / 0.4))) : 66;
+  function gmap(c, ax) {
+    return {
+      p: (u, w, z) => ax ? W(u, w, z) : W(w, u, z),
+      b: (u0, w0, u1, w1, z0, h, m, top) => ax ? bx(c, u0, w0, u1, w1, z0, h, m, top) : bx(c, w0, u0, w1, u1, z0, h, m, top),
+      sh: (u0, w0, u1, w1, h) => ax ? shBox(u0, w0, u1, w1, h) : shBox(w0, u0, w1, u1, h),
+      hip: (u0, w0, u1, w1, z, rh, m) => ax ? hip(c, u0, w0, u1, w1, z, rh, m) : hip(c, w0, u0, w1, u1, z, rh, m),
+      mer: (u0, w0, u1, w1, z, m, o) => ax ? merlons(c, u0, w0, u1, w1, z, m, o) : merlons(c, w0, u0, w1, u1, z, m, o),
+      cyl: (u, w, r, z0, h, m) => ax ? cyl(c, u, w, r, z0, h, m) : cyl(c, w, u, r, z0, h, m),
+      cone: (u, w, r, z, h, m) => ax ? cone(c, u, w, r, z, h, m) : cone(c, w, u, r, z, h, m),
+    };
+  }
+  const TOWR = ['#8a3a2a', '#4a5a6a'];
+  function gateTowerLow(c, g, e, sg) { // the tower's lower part, up to the wall top
+    if (e === 0) { g.cyl(sg * 0.56, 0, 0.15, 0, GT2.Hg - 8, M.log); return; }
+    const m = GM[e]; sg < 0 ? g.b(-0.62, -0.4, -0.4, 0.4, 0, GT2.Hg, m) : g.b(0.4, -0.4, 0.62, 0.4, 0, GT2.Hg, m);
+  }
+  function gateTowerTop(c, g, e, sg, col) { // above the wall: the turret with its roof and the owner's banner
+    const Hg = GT2.Hg, Ht = GT2.Ht;
+    if (e === 0) { g.cyl(sg * 0.56, 0, 0.15, Hg - 8, Ht - Hg - 2, M.log); g.cone(sg * 0.56, 0, 0.2, Ht - 10, 18, { c: '#b08a52', t: 'plank' }); const p = g.p(sg * 0.56, 0, Ht + 8); L(c, p[0], p[1], p[0], p[1] - 10, '#3a2a1a', 1); P(c, [[p[0], p[1] - 10], [p[0] + 7, p[1] - 8.5], [p[0], p[1] - 6]], col); return; }
+    const u0 = sg < 0 ? -0.63 : 0.29, u1 = sg < 0 ? -0.29 : 0.63, m = GM[e];
+    const F = g.b(u0, -0.42, u1, 0.42, Hg - 1, Ht - Hg + 1, m);
+    // the owner's colour: a band round the turret and a banner on its front
+    const band = (u, z) => g.p(u, 0.4205, z), uc = (u0 + u1) / 2;
+    P(c, [band(u0, Hg + 7), band(u1, Hg + 7), band(u1, Hg + 10), band(u0, Hg + 10)], col);
+    P(c, [band(uc - 0.07, Ht - 4), band(uc + 0.07, Ht - 4), band(uc + 0.07, Ht - 16), band(uc, Ht - 19), band(uc - 0.07, Ht - 16)], col, 'rgba(0,0,0,0.35)', 0.5);
+    if (e <= 3) P(c, [band(uc - 0.02, Hg + 13), band(uc + 0.02, Hg + 13), band(uc + 0.02, Hg + 1.5), band(uc - 0.02, Hg + 1.5)], '#1e1610');
+    if (e === 1) g.mer(u0, -0.42, u1, 0.42, Ht, m, { w: 0.08, st: 0.17, h: 5 });
+    else if (e === 2 || e === 3) g.hip(u0 - 0.02, -0.44, u1 + 0.02, 0.44, Ht, e === 2 ? 22 : 18, { c: TOWR[e - 2], t: e === 2 ? 'tile' : 'slate' });
+    else if (e === 4) { g.b(u0 - 0.02, -0.44, u1 + 0.02, 0.44, Ht, 3, plain('#c4c3bc')); const p = g.p(uc, 0.3, Ht + 3); L(c, p[0], p[1], p[0], p[1] - 8, '#3a3a3a', 1.1); E(c, p[0] + 1.5, p[1] - 9, 3, 2, '#fff2b0', 'rgba(0,0,0,0.5)', 0.5); }
+    else { g.b(u0, -0.42, u1, 0.42, Ht, 3, plain('#c8d2dc')); g.b(uc - 0.06, -0.06, uc + 0.06, 0.06, Ht + 3, 6, plain('#57e8ff')); }
+  }
+  function gateA(c, e, ax, endA, endB, dmg) {
+    K.seed(919 + e * 13);
+    const g = gmap(c, ax), t = GT2.T / 2, m = GM[e];
+    g.sh(-0.5, -t, 0.5, t, GT2.Hg); if (endA) g.sh(-0.62, -0.4, -0.4, 0.4, GT2.Ht); if (endB) g.sh(0.4, -0.4, 0.62, 0.4, GT2.Ht); shFlush(c, 0.24);
+    // the floor of the gateway
+    P(c, [g.p(-0.4, -t, 0), g.p(0.4, -t, 0), g.p(0.4, t, 0), g.p(-0.4, t, 0)], e === 0 ? 'rgba(110,84,52,0.55)' : e >= 4 ? 'rgba(120,124,128,0.6)' : 'rgba(150,140,120,0.6)');
+    if (endA) gateTowerLow(c, g, e, -1);
+    if (e === 0) { g.cyl(-0.44, 0, 0.06, 0, 70, M.log); return; }
+    g.b(-0.5, -t, -0.4, t, 0, archE(e) ? GT2.Hs : 66, m, false); // the left jamb, seen through the gateway
+  }
+  function gateB(c, e, col, ax, endA, endB, dmg) {
+    K.seed(929 + e * 13);
+    const g = gmap(c, ax), t = GT2.T / 2, m = GM[e], Hg = GT2.Hg;
+    if (e === 0) {
+      // a lintel log over the opening with pointed logs on it, the right post, and wooden towers
+      g.b(-0.5, -0.09, 0.5, 0.09, 64, 6, { c: '#6e4a2c', t: 'plank' });
+      const pts = []; for (let k = 0; k < 8; k++) { const u = -0.4375 + k * 0.125; if (dmg && k % 3 === 1) continue; pts.push(ax ? [u, 0, 12 + jit(u) * 5, 70] : [0, u, 12 + jit(u) * 5, 70]); } logs2d(c, pts);
+      g.cyl(0.44, 0, 0.06, 0, 70, M.log);
+      if (endA) gateTowerTop(c, g, e, -1, col);
+      if (endB) { gateTowerLow(c, g, e, 1); gateTowerTop(c, g, e, 1, col); }
+      return;
+    }
+    const ua = endA ? -0.4 : -0.5;
+    const F = g.b(ua, -t, 0.5, t, 0, Hg, m);
+    // cut the gateway out of the front face
+    const hole = []; hole.push(g.p(-0.4, t + 0.002, -2)); for (let i = 0; i <= 14; i++) { const u = -0.4 + 0.8 * i / 14; hole.push(g.p(u, t + 0.002, holeTop(e, u))); } hole.push(g.p(0.4, t + 0.002, -2));
+    c.save(); c.globalCompositeOperation = 'destination-out'; P(c, hole, '#000'); c.restore();
+    const fp = (u, z) => g.p(u, t + 0.004, z);
+    if (archE(e)) { // a ring of lighter voussoirs round the arch and a keystone
+      const ring = []; for (let i = 0; i <= 14; i++) { const a = Math.PI * i / 14, u = -Math.cos(a) * 0.47; ring.push(fp(u, GT2.Hs + Math.sin(a) * GT2.RZ * 1.18)); }
+      for (let i = 14; i >= 0; i--) { const u = -0.4 + 0.8 * i / 14; ring.push(fp(u, holeTop(e, u))); }
+      P(c, ring, shade(m.c, 0.12), 'rgba(40,30,20,0.4)', 0.5);
+      for (let i = 1; i < 9; i++) { const a = Math.PI * i / 9; LN(c, fp(-Math.cos(a) * 0.4, GT2.Hs + Math.sin(a) * GT2.RZ), fp(-Math.cos(a) * 0.47, GT2.Hs + Math.sin(a) * GT2.RZ * 1.18), 'rgba(40,30,20,0.4)', 0.5); }
+      P(c, [fp(-0.035, GT2.Hs + GT2.RZ - 1), fp(0.035, GT2.Hs + GT2.RZ - 1), fp(0.045, GT2.Hs + GT2.RZ * 1.25), fp(-0.045, GT2.Hs + GT2.RZ * 1.25)], shade(m.c, 0.2), 'rgba(40,30,20,0.5)', 0.5);
+    } else if (e === 4) { // a steel lintel with warning stripes
+      for (let i = 0; i < 8; i++) { const u = -0.4 + i * 0.1; P(c, [fp(u, 67), fp(u + 0.05, 67), fp(u + 0.1, 73), fp(u + 0.05, 73)], i % 2 ? '#2a2a2a' : '#e8c040'); }
+    } else { // a glowing frame round the opening
+      const fr = [fp(-0.4, 0), fp(-0.4, 66), fp(0.4, 66), fp(0.4, 0)]; c.beginPath(); c.moveTo(fr[0][0], fr[0][1]); for (const q of fr) c.lineTo(q[0], q[1]); c.strokeStyle = 'rgba(90,230,250,0.95)'; c.lineWidth = 1.4; c.stroke();
+    }
+    // the owner's colour across the front, below the top
+    P(c, [fp(ua, Hg - 9), fp(0.5, Hg - 9), fp(0.5, Hg - 6), fp(ua, Hg - 6)], col);
+    if (dmg) { LN(c, fp(0.2, Hg), fp(0.26, Hg - 9), 'rgba(30,20,10,0.6)', 0.8); LN(c, fp(0.26, Hg - 9), fp(0.18, Hg - 14), 'rgba(30,20,10,0.6)', 0.8); }
+    // merlons along the top, the back row first
+    const st = STOPS.filter((u, i) => !dmg || i % 2 === 0);
+    if (e === 1) for (const u of st) { g.b(u - 0.065, -0.09, u + 0.065, 0.09, Hg, 6, m); g.b(u - 0.032, -0.045, u + 0.032, 0.045, Hg + 6, 3, m); }
+    else if (e === 2 || e === 3) for (const sw of [-1, 1]) for (const u of st) { const w = sw * (t - 0.055); g.b(u - 0.075, w - 0.055, u + 0.075, w + 0.055, Hg, 9, m); }
+    else if (e === 4) g.b(ua, -t - 0.02, 0.5, t + 0.02, Hg, 2.5, plain('#c4c3bc'));
+    else { g.b(ua, -t - 0.015, 0.5, t + 0.015, Hg, 2.5, plain('#c8d2dc')); const p = g.p(ua, 0, Hg + 2.6), q = g.p(0.5, 0, Hg + 2.6); L(c, p[0], p[1], q[0], q[1], 'rgba(120,240,255,0.95)', 1.1); }
+    if (endA) gateTowerTop(c, g, e, -1, col);
+    if (endB) { gateTowerLow(c, g, e, 1); gateTowerTop(c, g, e, 1, col); }
+    if (dmg) rubble2d(c, ax ? [[0.45, t + 0.12, 0.04], [-0.47, t + 0.14, 0.035]] : [[t + 0.12, 0.45, 0.04], [t + 0.14, -0.47, 0.035]], e >= 4 ? M.concD : { c: '#8d877c', t: 'plain' });
+  }
+  // one leaf (sg 1 the left one, -1 the right one), k how far open; it turns on its hinge at the jamb towards the back
+  const LEAFC = ['#7a5232', '#6e4626', '#6e4626', '#6a4424', '#6a737c', '#e8eef4'];
+  function leaf2d(c, e, ax, sg, k) {
+    const g = gmap(c, ax), a = k * k * (3 - 2 * k) * Math.PI / 2, hu = -sg * GT2.hu, hw = GT2.hw, Wd = GT2.hu;
+    const du = sg * Math.cos(a), dw = -Math.sin(a), at = (s, z) => g.p(hu + du * s, hw + dw * s, z);
+    const top = s => e === 0 ? 62 : holeTop(e, hu + sg * s) - 1.5;
+    const n = 6, pts = []; for (let i = 0; i <= n; i++) pts.push(at(Wd * i / n, 0.5)); for (let i = n; i >= 0; i--) pts.push(at(Wd * i / n, top(Wd * i / n)));
+    // the face we see turns with the leaf: lit while it faces the viewer's left, darker as it turns to the right
+    let nu = sg * Math.sin(a), nw = Math.cos(a); let nx = ax ? nu : nw, ny = ax ? nw : nu; if (nx + ny < 0) { nx = -nx; ny = -ny; }
+    const base = LEAFC[e], col = shade(base, 0.03 * ny - 0.24 * nx);
+    P(c, pts, col, 'rgba(25,15,8,0.6)', 0.6);
+    const dark = e >= 4 ? 'rgba(30,34,40,0.55)' : 'rgba(25,14,6,0.55)';
+    if (e <= 3) { for (const f of [0.25, 0.5, 0.75]) LN(c, at(Wd * f, 1), at(Wd * f, top(Wd * f) - 1), 'rgba(30,16,6,0.4)', 0.5); }
+    if (e === 0) { for (const z of [12, 48]) LN(c, at(0.02, z), at(Wd - 0.02, z), '#4e341c', 2); LN(c, at(0.03, 12), at(Wd - 0.03, 48), '#4e341c', 1.6); }
+    else if (e <= 3) { for (const z of [10, 30, 46]) LN(c, at(0.01, z), at(Wd - 0.01, z), '#2e2a26', 1.4); const r = at(Wd - 0.05, 27); C(c, r[0], r[1], 1.6, null, '#2e2a26', 0.8); }
+    else if (e === 4) { LN(c, at(0.02, 2), at(Wd - 0.02, 60), dark, 1); LN(c, at(0.02, 60), at(Wd - 0.02, 2), dark, 1); for (const z of [2, 31, 60]) LN(c, at(0.01, z), at(Wd - 0.01, z), dark, 1.2); }
+    else { P(c, [at(0.05, 8), at(Wd - 0.04, 8), at(Wd - 0.04, 56), at(0.05, 56)], 'rgba(90,220,240,0.55)', 'rgba(60,200,230,0.95)', 0.8); }
+    LN(c, at(Wd, 0.5), at(Wd, top(Wd)), 'rgba(0,0,0,0.35)', 0.9); // the free edge
+    LN(c, at(0, 0.5), at(0, top(0)), dark, 1.1); // the hinge side
+  }
+  // the bar across the shut leaves of a locked gate (a striped barrier in the modern ages)
+  function bar2d(c, e, ax) {
+    const g = gmap(c, ax), w = GT2.hw + 0.06, z0 = 25, z1 = 32, q = (u, z) => g.p(u, w, z);
+    for (const u of [-0.3, -0.12, 0.12, 0.3]) P(c, [q(u - 0.025, z0 - 3), q(u + 0.025, z0 - 3), q(u + 0.025, z1 + 3), q(u - 0.025, z1 + 3)], '#25221f');
+    P(c, [q(-0.44, z0), q(0.44, z0), q(0.44, z1), q(-0.44, z1)], e >= 4 ? '#f2f2ee' : '#5a3a1e', 'rgba(0,0,0,0.65)', 0.7);
+    if (e >= 4) for (let i = 0; i < 8; i += 2) { const u = -0.44 + i * 0.11; P(c, [q(u, z0), q(u + 0.11, z0), q(u + 0.11, z1), q(u, z1)], '#d83a2a'); }
+    else { LN(c, q(-0.44, z1 - 1), q(0.44, z1 - 1), 'rgba(255,230,190,0.25)', 0.7); for (const u of [-0.4, 0.4]) P(c, [q(u - 0.03, z0 - 0.5), q(u + 0.03, z0 - 0.5), q(u + 0.03, z1 + 0.5), q(u - 0.03, z1 + 0.5)], '#2e2a26'); }
+    const lp = q(0, z0 - 3); c.fillStyle = '#d8b040'; c.fillRect(lp[0] - 2.2, lp[1] - 0.5, 4.4, 4.5); c.strokeStyle = 'rgba(0,0,0,0.6)'; c.lineWidth = 0.5; c.strokeRect(lp[0] - 2.2, lp[1] - 0.5, 4.4, 4.5);
+    c.beginPath(); c.arc(lp[0], lp[1] - 0.5, 1.6, Math.PI, 0); c.strokeStyle = '#8a8a8a'; c.lineWidth = 0.9; c.stroke();
+  }
+  function wall(c, e, col) { wall2(c, e, 3, 0); }
+  function gate(c, e, col) { // one shut gate piece with both towers (icons, the placing ghost)
+    gateA(c, e, true, true, true, 0);
+    if (e === 0) { leaf2d(c, e, true, 1, 0); leaf2d(c, e, true, -1, 0); gateB(c, e, col, true, true, true, 0); return; }
+    gateB(c, e, col, true, true, true, 0);
+    const t = GT2.T / 2; c.save(); c.beginPath(); const q0 = W(-0.4, t, 0); c.moveTo(q0[0], q0[1]); for (let i = 0; i <= 14; i++) { const u = -0.4 + 0.8 * i / 14, q = W(u, t, holeTop(e, u)); c.lineTo(q[0], q[1]); } const q1 = W(0.4, t, 0); c.lineTo(q1[0], q1[1]); c.closePath(); c.clip();
+    leaf2d(c, e, true, 1, 0); leaf2d(c, e, true, -1, 0); c.restore();
+  }
   const DRAW = { tc, house, store, farm, market, bar, fac, tower, temple, univ, hosp, fort, dock, airport, spaceport, spyh, wonder, wall, gate };
   function draw(c, t, e, ci, s, lv) {
     const col = COLORS[ci].c, mn = (BT[t] && BT[t].ep) || 0;
@@ -3296,7 +3489,7 @@ const B2T = (() => {
     const F = bx(c, -a, -a, a, a * 0.5, 0, 20, M.plaster); gable(c, -a, -a, a, a * 0.5, 20, 14, RF.tile, M.plaster, 'x');
     flagP(c, a, a, 0, 20, col);
   }
-  return { draw };
+  return { draw, wall2, gateA, gateB, leaf2d, bar2d };
 })();
 function W(x, y, z) { return [(x - y) * HW, (x + y) * HH - (z || 0)]; }
 function drawBuilding(c, t, e, ci, s, lv) { B2T.draw(c, t, e, ci, s, lv); }
@@ -3323,7 +3516,30 @@ function plotSprite(stage, e) {
   });
 }
 function flagSmall(c, x, y, col) { L(c, x, y, x, y - 10, '#3a2a1a', 1); P(c, [[x, y - 10], [x + 6, y - 8.5], [x, y - 7]], col); }
+// walls and gates have sprites of their own: a wall piece by the neighbours it joins, a gate in a back and a front layer
+function wallSprite(e, mask, dmg, cons) {
+  return sprite('w' + e + '_' + mask + '_' + dmg + (cons ? 'c' : ''), 114, 128, 36, 94, c => { // tight bounds: drawing empty pixels costs as much as drawing full ones
+    if (cons) { P(c, [[-HW * 0.9, 0], [0, HH * 0.9], [HW * 0.9, 0], [0, -HH * 0.9]], 'rgba(138,115,80,0.6)', '#5a4a30', 1); c.globalAlpha = 0.5; }
+    B2T.wall2(c, e, mask, dmg);
+    if (cons) { c.globalAlpha = 1; for (const [x, y] of [[-HW * 0.45, -HH * 0.45], [HW * 0.45, HH * 0.45], [HW * 0.45, -HH * 0.45]]) L(c, x, y, x, y - 34, '#a07a48', 1.5); L(c, -HW * 0.45, -HH * 0.45 - 20, HW * 0.45, HH * 0.45 - 20, '#a07a48', 1.1); }
+  });
+}
+function gateSprite(part, e, ci, ax, ea, eb, dmg, cons) {
+  const key = 'g' + part + e + '_' + (part === 2 ? ci : '') + (ax ? 'x' : 'y') + (ea ? 1 : 0) + (eb ? 1 : 0) + dmg + (cons ? 'c' : '');
+  return sprite(key, part === 1 ? 140 : 74, part === 1 ? 150 : 172, 37, part === 1 ? 104 : 150, c => {
+    if (cons && part === 1) P(c, [[-HW * 0.9, 0], [0, HH * 0.9], [HW * 0.9, 0], [0, -HH * 0.9]], 'rgba(138,115,80,0.6)', '#5a4a30', 1);
+    if (cons) c.globalAlpha = 0.5;
+    if (part === 1) B2T.gateA(c, e, ax, ea, eb, dmg); else B2T.gateB(c, e, COLORS[ci].c, ax, ea, eb, dmg);
+    if (cons && part === 2) { c.globalAlpha = 1; for (const [x, y] of [[-HW * 0.5, -HH * 0.5], [HW * 0.5, HH * 0.5], [HW * 0.5, -HH * 0.5], [-HW * 0.5, HH * 0.5]]) L(c, x, y, x, y - 56, '#a07a48', 1.6); L(c, -HW * 0.5, HH * 0.5 - 30, HW * 0.5, HH * 0.5 - 30, '#a07a48', 1.2); L(c, -HW * 0.5, HH * 0.5 - 50, HW * 0.5, -HH * 0.5 - 20, '#8a6238', 1); }
+    c.globalAlpha = 1;
+  });
+}
+// the leaves are kept as small sprites in 13 steps of opening, the bar as one
+function gateLeaf2d(c, e, ax, sg, k) { const q = Math.round(clamp(k, 0, 1) * 12), s = sprite('gl' + e + (ax ? 'x' : 'y') + sg + '_' + q, 54, 100, 27, 88, x => B2T.leaf2d(x, e, ax, sg, q / 12)); c.drawImage(s.c, -s.ax, -s.ay, s.w, s.h); }
+function gateBar2d(c, e, ax) { const s = sprite('gb' + e + (ax ? 'x' : 'y'), 54, 52, 27, 48, x => B2T.bar2d(x, e, ax)); c.drawImage(s.c, -s.ax, -s.ay, s.w, s.h); }
 function bldSprite(t, e, ci, constructing, lv) {
+  if (t === 'wall') return wallSprite(e, 3, 0, constructing);
+  if (t === 'gate') return sprite('bgate' + e + ci + (constructing ? 'c' : ''), 2 * HW + 112, 2 * HH + 160, HW + 32, 150, c => { if (constructing) c.globalAlpha = 0.5; drawBuilding(c, 'gate', e, ci, 1); c.globalAlpha = 1; });
   const s = BT[t].s, w = s * HW * 2 + 100, h = s * HH * 2 + 110, ax = s * HW + 20, ay = h - s * HH - 22;
   return sprite('b' + t + e + ci + (constructing ? 'c' : '') + (lv || ''), w, h, ax, ay, c => {
     if (!constructing) { drawBuilding(c, t, e, ci, s, lv); return; }

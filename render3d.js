@@ -84,6 +84,7 @@ const R3 = {
     if (this.world) { this.scene.remove(this.world); this.world.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
     for (const o of this.bobj.values()) this.scene.remove(o);
     this.bobj.clear();
+    if (this.WI) { for (const im of this.WI.values()) { this.scene.remove(im); im.dispose(); } this.WI.clear(); }
     const w = new THREE.Group(); this.world = w; this.scene.add(w);
     this.buildTerrain(w);
     this.buildWater(w);
@@ -1138,11 +1139,10 @@ const R3 = {
         sdoor(0, 0.46, 0.2, 0.3, 0, null, 0.22); steps(3, 0.4, 0, 0.62, 0, '#dfe6ee');
         flag(0.85, 0.04, -0.85, 0.7); break;
       }
-      case 'wall': case 'gate': {
-        const wl = ['#8a6238', '#8f877a', '#837d72', '#958d7f', '#8c9095', '#b8c2cc'][e], hh = t === 'gate' ? 0.62 : 0.48;
-        if (e === 0) { for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j += 4) { cyl(0.08, 0.09, hh, i * 0.2, 0, j * 0.1, '#7a5232', 6); cone(0.09, 0.12, i * 0.2, hh, j * 0.1, '#a07a48', 6); } }
-        else { box(1.0, hh, 1.0, 0, 0, 0, wl, 0.12); if (e <= 3) for (const [x, z] of [[-0.35, -0.35], [0.35, 0.35], [0.35, -0.35], [-0.35, 0.35]]) box(0.22, 0.14, 0.22, x, hh, z, wl, 0.1); if (e === 5) box(1.02, 0.04, 1.02, 0, hh * 0.6, 0, '#57e8ff', 0); }
-        if (t === 'gate') { box(0.5, hh * 0.75, 1.04, 0, 0, 0, e >= 4 ? '#5a6068' : '#4a2e16', 0.05); box(0.04, 0.2, 0.3, 0.53, hh * 0.6, 0, col, 0); }
+      case 'wall': case 'gate': { // the placing ghost: a straight piece, or a closed gate with its towers
+        if (t === 'wall') { P.push(...this.wallParts(e, 3, 0)); break; }
+        P.push(...this.gateParts(e, ci, true, true, 0));
+        for (const sg of [1, -1]) for (const q of this.leafParts(e, sg)) { q.m.premultiply(M(-sg * this.GATE.hx, 0, this.GATE.hz)); P.push(q); }
         break;
       }
       case 'dock': {
@@ -1310,10 +1310,11 @@ const R3 = {
   syncBuildings() {
     this.levelGround(false);
     const mat = this.mat('bld', () => this.stdMat({ vertexColors: true, flatShading: true, roughness: 0.8 }));
-    const seen = new Set();
+    const seen = new Set(), walls = [];
     for (const e of G.ents) {
       if (e.k !== 2) continue;
       const vis = R.entVisible(e); if (!vis) continue;
+      if (e.t === 'wall') { const o0 = this.bobj.get(e.id); if (o0) { this.scene.remove(o0); this.bobj.delete(e.id); } walls.push(e); continue; }
       seen.add(e.id);
       const ep = G.players[e.o] ? G.players[e.o].e : 0, ci = G.players[e.o] ? G.players[e.o].col : 0, lv = e.t === 'tower' ? (e.lv || 0) : 0;
       const key = e.t + ep + '_' + ci + '_' + lv + '_' + e.s + '_' + e.x + '_' + e.y;
@@ -1343,6 +1344,7 @@ const R3 = {
       o.scale.set(k * gw, (0.08 + 0.92 * p) * k * gh, k * gw);
     }
     for (const [id, o] of this.bobj) if (!seen.has(id)) { this.scene.remove(o); this.bobj.delete(id); }
+    this.syncWalls(walls, mat);
   },
   // wild animals: deer (brown, pale belly and rump, antlers) and grey wolves (low head, bushy tail); legs trot while they move
   syncAnimals() {
@@ -1413,53 +1415,219 @@ const R3 = {
     }
     if (this.ice) this.ice.visible = ice;
   },
-  // a gate is a row of up to 3 pieces in a wall: stone or wooden towers at its two ends, a beam across the top,
-  // and a portcullis that rises when the owner's troops come near (never for enemies) and stays down when locked
+  // ---------- walls and gates ----------
+  // A wall piece is a thin wall that reaches out to its joined neighbours (mask 1 +x, 2 -x, 4 +z, 8 -z), all pieces of one kind
+  // drawn as instances of one mesh. Heights in tiles: a person stands about 1.16, a rider up to 1.6. Walls stand taller than a
+  // person: a log palisade, mud brick, stone with merlons both sides, a lighter wall on a sloped foot, concrete with barbed wire, white panels.
+  WALL: { H: [1.45, 1.38, 1.45, 1.5, 1.55, 1.6], T: [0.3, 0.42, 0.48, 0.5, 0.34, 0.3] },
+  // gate: wall T thick, the gateway 0.8 wide; an arch springs at Hs (top Hs + r), the gate wall Hg, end towers Ht; leaves hang at z hz
+  GATE: { T: 0.6, Hs: 1.5, r: 0.4, Hg: 2.25, Ht: 2.8, hx: 0.365, hz: 0.1 },
+  wallParts(ep, mask, dmg) {
+    const P = [], M = this.M.bind(this), H0 = this.WALL.H[ep], T = this.WALL.T[ep], t = T / 2;
+    const ad = (g, m, c, sh) => P.push({ g, m, c, sh: sh == null ? 0.08 : sh });
+    const box = (w, h, d, x, y, z, c, sh) => ad(new THREE.BoxGeometry(w, h, d), M(x, y + h / 2, z), c, sh);
+    const jit = a => Math.sin(a * 91.7 + 3.1) * 0.5 + 0.5;
+    const STOPS = [-0.375, -0.125, 0.125, 0.375];
+    const straight = mask === 3 || mask === 12, segs = [];
+    if (straight) segs.push([mask === 3 ? 'x' : 'z', -0.5, 0.5]);
+    else { if (mask & 1) segs.push(['x', t, 0.5]); if (mask & 2) segs.push(['x', -0.5, -t]); if (mask & 4) segs.push(['z', t, 0.5]); if (mask & 8) segs.push(['z', -0.5, -t]); }
+    let si = 0;
+    for (const [ax, a0, a1] of segs) {
+      const H = H0 * (dmg && si++ % 2 ? 0.84 : 1), len = a1 - a0, mid = (a0 + a1) / 2;
+      const sb = (l, w, d, y, h, c, sh, a, ww) => { a = a == null ? mid : a; ww = ww || 0; box(ax === 'x' ? l : d, h, ax === 'x' ? d : l, ax === 'x' ? a : ww, y, ax === 'x' ? ww : a, c, sh); };
+      const stops = STOPS.filter(a => a > a0 + 0.04 && a < a1 - 0.04).filter((a, i) => !dmg || i % 2 === 0);
+      if (ep === 0) {
+        sb(len, 0, T + 0.14, 0, 0.08, '#6e5a3a', 0.15);
+        for (let k = 0; k < 8; k++) {
+          const a = -0.4375 + k * 0.125; if (a < a0 - 0.01 || a > a1 + 0.01) continue;
+          const broken = dmg && k % 3 === 1, h = broken ? H0 * 0.5 : H0 - 0.12 + jit(a * (ax === 'x' ? 1 : 1.7)) * 0.16, x = ax === 'x' ? a : 0, z = ax === 'x' ? 0 : a;
+          ad(new THREE.CylinderGeometry(0.064, 0.07, h, 6), M(x, h / 2 + 0.04, z, broken ? 0.12 : 0, k * 0.7, 0), k % 2 ? '#7a5232' : '#6b4629', 0.12);
+          if (!broken) ad(new THREE.ConeGeometry(0.064, 0.17, 6), M(x, h + 0.04 + 0.085, z, 0, k * 0.7, 0), '#a07a4a', 0.08);
+        }
+        continue;
+      }
+      if (ep === 1) {
+        sb(len, 0, T + 0.05, 0, 0.12, '#a88a5e', 0.1); sb(len, 0, T, 0.12, H - 0.12, '#c9a676', 0.12); sb(len, 0, T + 0.03, H - 0.05, 0.05, '#d6b88a', 0.05);
+        for (const a of stops) { sb(0.13, 0, T * 0.56, H, 0.17, '#c9a676', 0.1, a); sb(0.065, 0, T * 0.28, H + 0.17, 0.08, '#c9a676', 0.1, a); }
+        continue;
+      }
+      if (ep === 2 || ep === 3) {
+        if (ep === 2) sb(len, 0, T + 0.08, 0, 0.18, '#8a8478', 0.14); else sb(len, 0, T + 0.18, 0, 0.36, '#a69d8a', 0.12);
+        const z0 = ep === 2 ? 0.18 : 0.36, c = ep === 2 ? '#9a917f' : '#b4ab98';
+        sb(len, 0, T, z0, H - z0, c, 0.16); sb(len, 0, T + 0.04, H - 0.24, 0.05, ep === 2 ? '#aaa290' : '#c4bcaa', 0.04);
+        for (const sw of [-1, 1]) {
+          const w = sw * (t - 0.055);
+          if (ep === 3) sb(len, 0, 0.11, H, 0.1, c, 0.1, mid, w);
+          for (const a of stops) sb(ep === 2 ? 0.15 : 0.18, 0, 0.11, ep === 2 ? H : H + 0.1, ep === 2 ? 0.24 : 0.13, c, 0.12, a, w);
+        }
+        continue;
+      }
+      if (ep === 4) {
+        sb(len, 0, T + 0.06, 0, 0.1, '#8e9095', 0.06); sb(len, 0, T, 0.1, H - 0.1, '#a9a8a2', 0.05); sb(len, 0, T + 0.05, H, 0.06, '#bebdb6', 0.03);
+        for (const a of [-0.25, 0, 0.25]) if (a > a0 + 0.02 && a < a1 - 0.02) sb(0.014, 0, T + 0.008, 0.12, H - 0.14, '#8a8984', 0);
+        for (const a of STOPS) if (a > a0 && a < a1) sb(0.025, 0, 0.025, H + 0.06, 0.3, '#4a4e54', 0, a);
+        for (const y of [H + 0.13, H + 0.22, H + 0.31]) sb(len, 0, 0.012, y, 0.012, '#5d636a', 0);
+        continue;
+      }
+      sb(len, 0, T + 0.04, 0, 0.1, '#9aa6b2', 0.04); sb(len, 0, T, 0.1, H - 0.1, '#e2e8ee', 0.03);
+      sb(len, 0, T + 0.012, H * 0.62, 0.05, '#57e8ff', 0); sb(len, 0, T + 0.03, H, 0.07, '#c8d2dc', 0.03); sb(len, 0, 0.04, H + 0.07, 0.02, '#9ff6ff', 0);
+    }
+    if (!straight) { // the stronger post at an end, a corner or a crossing
+      const H = H0;
+      if (ep === 0) { ad(new THREE.CylinderGeometry(0.1, 0.115, H + 0.3, 8), M(0, (H + 0.3) / 2, 0), '#6e4a2c', 0.1); ad(new THREE.ConeGeometry(0.13, 0.24, 8), M(0, H + 0.42, 0), '#a07a48', 0.06); }
+      else if (ep === 1) { const a = T + 0.12; box(a, H + 0.22, a, 0, 0, 0, '#c09c6c', 0.1); if (!dmg) for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(0.1, 0.15, 0.1, x * (a / 2 - 0.05), H + 0.22, z * (a / 2 - 0.05), '#c09c6c', 0.1); }
+      else if (ep === 2) { const a = T + 0.16; box(a, H + 0.28, a, 0, 0, 0, '#948b79', 0.14); box(a + 0.06, 0.07, a + 0.06, 0, H + 0.22, 0, '#a39a88', 0.06); if (!dmg) for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(0.13, 0.2, 0.13, x * (a / 2 - 0.035), H + 0.29, z * (a / 2 - 0.035), '#948b79', 0.12); }
+      else if (ep === 3) { const r = T / 2 + 0.09; ad(new THREE.CylinderGeometry(r, r * 1.08, H + 0.22, 12), M(0, (H + 0.22) / 2, 0), '#b4ab98', 0.12); ad(new THREE.ConeGeometry(r * 1.12, 0.28, 12), M(0, H + 0.36, 0), '#6f7c8a', 0.06); }
+      else if (ep === 4) { const a = T + 0.1; box(a, H + 0.2, a, 0, 0, 0, '#b3b2ab', 0.05); box(0.025, 0.2, 0.025, 0, H + 0.2, 0, '#3a3a3a', 0); box(0.12, 0.07, 0.12, 0, H + 0.38, 0, '#fff2b0', 0); }
+      else { const a = T + 0.1; box(a, H + 0.36, a, 0, 0, 0, '#dfe6ee', 0.03); box(0.16, 0.16, 0.16, 0, H + 0.36, 0, '#57e8ff', 0); }
+    }
+    if (dmg) for (const [x, z, s] of [[0.2, t + 0.12, 0.09], [-0.16, t + 0.16, 0.07], [t + 0.13, -0.2, 0.08]]) ad(new THREE.BoxGeometry(s, s * 0.7, s * 1.2), M(x, s * 0.35, z, 0.3, x * 9, 0.2), ep === 0 ? '#6b4629' : ep >= 4 ? '#8e9095' : '#8d877c', 0.2);
+    return P;
+  },
+  wallGeo(ep, mask, dmg) {
+    const key = 'W' + ep + '_' + mask + '_' + dmg; let g = this.protos.get(key);
+    if (!g) { g = this.merge(this.wallParts(ep, mask, dmg)); this.protos.set(key, g); }
+    return g;
+  },
+  // all wall pieces, one instanced mesh per kind (age, joins, damage); a piece someone stands just behind is drawn see-through
+  syncWalls(list, mat) {
+    const WI = this.WI || (this.WI = new Map()), by = new Map();
+    for (const e of list) {
+      const ep = G.players[e.o] ? G.players[e.o].e : 0, dmg = e.done && e.hp < maxHp(e) * 0.45 ? 1 : 0, fade = e.done && R.wallHides(e);
+      const key = ep + '_' + R.wallMask(e) + '_' + dmg + (fade ? '_f' : '');
+      let a = by.get(key); if (!a) { a = []; by.set(key, a); } a.push(e);
+    }
+    for (const [key, im] of WI) if (!by.has(key)) im.count = 0;
+    const m = this.wm4 || (this.wm4 = new THREE.Matrix4());
+    for (const [key, a] of by) {
+      let im = WI.get(key);
+      if (!im || im.userData.cap < a.length) {
+        const cap = Math.max(32, 1 << Math.ceil(Math.log2(a.length + 1))), k = key.split('_'), fade = k[3] === 'f';
+        if (im) { this.scene.remove(im); im.dispose(); }
+        im = new THREE.InstancedMesh(this.wallGeo(+k[0], +k[1], +k[2]), fade ? this.fadeMat() : mat, cap);
+        im.userData.cap = cap; im.castShadow = true; im.receiveShadow = !fade; im.frustumCulled = false; if (fade) im.renderOrder = 2;
+        this.scene.add(im); WI.set(key, im);
+      }
+      for (let i = 0; i < a.length; i++) { const e = a[i], p = e.done ? 1 : clamp(e.prog || 0, 0, 1); m.makeScale(1, 0.08 + 0.92 * p, 1); m.setPosition(e.x + 0.5, 0, e.y + 0.5); im.setMatrixAt(i, m); }
+      im.count = a.length; im.instanceMatrix.needsUpdate = true;
+    }
+  },
+  fadeMat() { return this.mat('bldF', () => this.stdMat({ vertexColors: true, flatShading: true, roughness: 0.8, transparent: true, opacity: 0.32, depthWrite: false })); },
+  // the gate's fixed parts in its own frame: x along the wall, z across it (+z faces the viewer); endA/endB carry a tower
+  gateParts(ep, ci, endA, endB, dmg) {
+    const P = [], M = this.M.bind(this), Q = this.GATE, T = Q.T, t = T / 2, Hs = Q.Hs, r = Q.r, Hg = Q.Hg, Ht = Q.Ht, col = COLORS[ci].c;
+    const ad = (g, m, c, sh) => P.push({ g, m, c, sh: sh == null ? 0.08 : sh });
+    const box = (w, h, d, x, y, z, c, sh) => ad(new THREE.BoxGeometry(w, h, d), M(x, y + h / 2, z), c, sh);
+    const arch = ep >= 1 && ep <= 3, stone = ['#7a5232', '#c9a676', '#9a917f', '#b4ab98', '#a9a8a2', '#e2e8ee'][ep], STOPS = [-0.375, -0.125, 0.125, 0.375].filter((u, i) => !dmg || i % 2 === 0);
+    const tower = sg => { // lower part beside the gateway, a turret above the wall top with the owner's colour
+      if (ep === 0) {
+        const x = sg * 0.56; ad(new THREE.CylinderGeometry(0.15, 0.16, Ht - 0.15, 9), M(x, (Ht - 0.15) / 2, 0), '#6e4a2c', 0.12);
+        ad(new THREE.CylinderGeometry(0.17, 0.17, 0.06, 9), M(x, Hg - 0.1, 0), col, 0); ad(new THREE.ConeGeometry(0.21, 0.36, 9), M(x, Ht + 0.03, 0), '#a8824e', 0.06);
+        ad(new THREE.CylinderGeometry(0.012, 0.012, 0.4, 4), M(x, Ht + 0.4, 0), '#3a2a1a', 0); box(0.22, 0.12, 0.012, x + 0.11, Ht + 0.46, 0, col, 0); return;
+      }
+      const lo = sg < 0 ? [-0.62, -0.4] : [0.4, 0.62], hi = sg < 0 ? [-0.63, -0.29] : [0.29, 0.63], cx = (hi[0] + hi[1]) / 2, w2 = hi[1] - hi[0];
+      box(lo[1] - lo[0], Hg, 0.8, (lo[0] + lo[1]) / 2, 0, 0, stone, 0.12);
+      box(w2, Ht - Hg + 0.02, 0.84, cx, Hg - 0.02, 0, stone, 0.12);
+      box(w2 + 0.02, 0.07, 0.86, cx, Hg + 0.16, 0, col, 0);
+      box(0.15, 0.34, 0.012, cx, Ht - 0.42, 0.426, col, 0);
+      if (ep <= 3) box(0.04, 0.24, 0.012, cx, Hg + 0.3, 0.424, '#1e1610', 0);
+      if (ep === 1) { if (!dmg) for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1], [0, -1]]) box(0.09, 0.14, 0.09, cx + x * (w2 / 2 - 0.045), Ht, z * 0.375, stone, 0.1); }
+      else if (ep === 2 || ep === 3) { const g = new THREE.ConeGeometry(0.62, ep === 2 ? 0.5 : 0.42, 4); g.rotateY(Math.PI / 4); ad(g, M(cx, Ht + (ep === 2 ? 0.25 : 0.21), 0, 0, 0, 0, (w2 + 0.06) / 0.877, 1, 0.9 / 0.877), ep === 2 ? '#8a3a2a' : '#4a5a6a', 0.08); }
+      else if (ep === 4) { box(w2 + 0.04, 0.06, 0.88, cx, Ht, 0, '#c4c3bc', 0.03); box(0.025, 0.22, 0.025, cx, Ht + 0.06, 0.3, '#3a3a3a', 0); box(0.12, 0.07, 0.09, cx, Ht + 0.28, 0.33, '#fff2b0', 0); }
+      else { box(w2, 0.06, 0.84, cx, Ht, 0, '#c8d2dc', 0.02); box(0.14, 0.14, 0.14, cx, Ht + 0.06, 0, '#57e8ff', 0); }
+    };
+    if (ep === 0) {
+      // two posts, a lintel log over the gateway and pointed logs on it
+      for (const x of [-0.44, 0.44]) ad(new THREE.CylinderGeometry(0.065, 0.07, 2.05, 7), M(x, 1.025, 0), '#6b4629', 0.12);
+      ad(new THREE.CylinderGeometry(0.075, 0.075, 1.02, 7), M(0, 1.98, 0, 0, 0, Math.PI / 2), '#5e3f22', 0.1);
+      for (let k = 0; k < 8; k++) { const x = -0.4375 + k * 0.125; if (dmg && k % 3 === 1) continue; const h = 0.38 + Math.sin(k * 91.7) * 0.06; ad(new THREE.CylinderGeometry(0.06, 0.065, h, 6), M(x, 2.0 + h / 2, 0), k % 2 ? '#7a5232' : '#6b4629', 0.12); ad(new THREE.ConeGeometry(0.06, 0.15, 6), M(x, 2.0 + h + 0.075, 0), '#a07a4a', 0.08); }
+    } else {
+      // the gate wall with the gateway cut out of it
+      const sh = new THREE.Shape(); sh.moveTo(-0.5, 0); sh.lineTo(-0.4, 0);
+      if (arch) { sh.lineTo(-0.4, Hs); sh.absarc(0, Hs, r, Math.PI, 0, true); } else { sh.lineTo(-0.4, 1.95); sh.lineTo(0.4, 1.95); }
+      sh.lineTo(0.4, 0); sh.lineTo(0.5, 0); sh.lineTo(0.5, Hg); sh.lineTo(-0.5, Hg); sh.lineTo(-0.5, 0);
+      const g = new THREE.ExtrudeGeometry(sh, { depth: T, bevelEnabled: false, curveSegments: 12 }); g.translate(0, 0, -t); ad(g, M(0, 0, 0), stone, 0.12);
+      if (arch) { // a ring of lighter voussoirs round the arch and a keystone, on the front
+        const rg = new THREE.Shape(); rg.moveTo(-0.47, Hs); rg.absarc(0, Hs, 0.47, Math.PI, 0, true); rg.lineTo(0.4, Hs); rg.absarc(0, Hs, r, 0, Math.PI, false); rg.lineTo(-0.47, Hs);
+        const g2 = new THREE.ExtrudeGeometry(rg, { depth: 0.03, bevelEnabled: false, curveSegments: 12 }); ad(g2, M(0, 0, t), ep === 1 ? '#dcc196' : ep === 2 ? '#b2aa98' : '#cbc3b0', 0.1);
+        box(0.08, 0.12, 0.04, 0, Hs + r - 0.02, t + 0.01, ep === 1 ? '#e4cba0' : '#c4bcaa', 0);
+        for (const x of [-0.45, 0.45]) box(0.1, ep === 2 ? 0.18 : 0.12, T + 0.06, x, 0, 0, ep === 1 ? '#a88a5e' : '#8a8478', 0.1);
+      } else if (ep === 4) { for (let i = 0; i < 8; i++) box(0.05, 0.12, 0.01, -0.375 + i * 0.107, 2.02, t + 0.005, i % 2 ? '#2a2a2a' : '#e8c040', 0); }
+      else { for (const x of [-0.41, 0.41]) box(0.02, 1.95, 0.012, x, 0, t + 0.005, '#57e8ff', 0); box(0.84, 0.02, 0.012, 0, 1.95, t + 0.005, '#57e8ff', 0); }
+      box(1.0, 0.06, T + 0.02, 0, Hg - 0.2, 0, col, 0); // the owner's colour along the top
+      if (ep === 1) for (const u of STOPS) { box(0.13, 0.16, 0.2, u, Hg, 0, stone, 0.1); box(0.065, 0.07, 0.1, u, Hg + 0.16, 0, stone, 0.1); }
+      else if (ep === 2 || ep === 3) for (const sw of [-1, 1]) for (const u of STOPS) box(0.15, 0.24, 0.11, u, Hg, sw * (t - 0.055), stone, 0.12);
+      else if (ep === 4) box(1.0, 0.06, T + 0.04, 0, Hg, 0, '#c4c3bc', 0.03);
+      else { box(1.0, 0.06, T + 0.03, 0, Hg, 0, '#c8d2dc', 0.03); box(1.0, 0.02, 0.04, 0, Hg + 0.06, 0, '#9ff6ff', 0); }
+    }
+    if (endA) tower(-1); if (endB) tower(1);
+    if (dmg) for (const [x, z, s] of [[0.45, t + 0.15, 0.1], [-0.46, t + 0.18, 0.08], [0.1, -t - 0.15, 0.09]]) ad(new THREE.BoxGeometry(s, s * 0.7, s * 1.2), M(x, s * 0.35, z, 0.3, x * 9, 0.2), ep === 0 ? '#6b4629' : ep >= 4 ? '#8e9095' : '#8d877c', 0.2);
+    return P;
+  },
+  // one leaf, hinged at the origin and reaching along +x (sg 1, the left leaf) or -x (sg -1, the right one)
+  leafParts(ep, sg) {
+    const P = [], M = this.M.bind(this), Q = this.GATE, W = Q.hx, arch = ep >= 1 && ep <= 3;
+    const ad = (g, m, c, sh) => P.push({ g, m, c, sh: sh == null ? 0.06 : sh });
+    const box = (w, h, d, x, y, z, c, sh, rz) => ad(new THREE.BoxGeometry(w, h, d), M(x * sg, y + h / 2, z, 0, 0, (rz || 0) * sg), c, sh);
+    const top = s => arch ? Q.Hs + Math.sqrt(Math.max(0, Q.r * Q.r - (W - s) * (W - s))) - 0.03 : ep === 0 ? 1.88 : 1.92;
+    const pts = [[0, 0.02], [W, 0.02]]; for (let i = 0; i <= 8; i++) { const s = W - W * i / 8; pts.push([s, top(s)]); }
+    const shp = new THREE.Shape(pts.map(p => new THREE.Vector2(p[0] * sg, p[1])));
+    const g = new THREE.ExtrudeGeometry(shp, { depth: 0.06, bevelEnabled: false, curveSegments: 1 }); g.translate(0, 0, -0.03);
+    const body = ['#7a5232', '#6e4626', '#6e4626', '#6a4424', '#6a737c', '#e8eef4'][ep];
+    ad(g, M(0, 0, 0), body, 0.1);
+    const fz = 0.036, dark = ep >= 4 ? '#3e454c' : '#2e2a26';
+    if (ep <= 3) for (const f of [0.25, 0.5, 0.75]) box(0.008, top(W * f) - 0.06, 0.006, W * f, 0.03, fz - 0.003, '#3a2414', 0);
+    if (ep === 0) { for (const y of [0.3, 1.45]) box(W - 0.04, 0.08, 0.025, W / 2, y, fz, '#4e341c', 0.05); const L = Math.hypot(W - 0.08, 1.15); box(0.06, L, 0.022, W / 2, 0.38 + 1.15 / 2 - L / 2, fz, '#4e341c', 0.05, -Math.atan2(W - 0.08, 1.15)); }
+    else if (ep <= 3) { for (const y of [0.25, 0.8, 1.3]) box(W - 0.02, 0.05, 0.016, W / 2, y, fz, dark, 0); const tr = new THREE.TorusGeometry(0.035, 0.008, 4, 10); ad(tr, M((W - 0.06) * sg, 0.72, fz + 0.01), dark, 0); }
+    else if (ep === 4) { for (const y of [0.04, 0.95, 1.82]) box(W - 0.02, 0.05, 0.016, W / 2, y, fz, dark, 0); const L = Math.hypot(W - 0.04, 0.85); for (const y0 of [0.07, 0.97]) for (const d of [1, -1]) box(0.03, L, 0.012, W / 2, y0 + 0.425 - L / 2, fz, dark, 0, d * Math.atan2(W - 0.04, 0.85)); }
+    else { box(W - 0.1, 1.5, 0.012, W / 2, 0.2, fz, '#7ff0ff', 0); box(0.02, 1.86, 0.014, W - 0.01, 0.02, fz, '#57e8ff', 0); }
+    for (const y of [0.3, 1.35]) box(0.06, 0.08, 0.08, 0.0, y, 0, dark, 0); // hinges
+    return P;
+  },
+  // the bar across the shut leaves of a locked gate: an oak beam with iron ends, a red and white barrier in the modern ages
+  barParts(ep) {
+    const P = [], M = this.M.bind(this), z = this.GATE.hz + 0.08, y = 0.82;
+    const box = (w, h, d, x, yy, zz, c, sh) => P.push({ g: new THREE.BoxGeometry(w, h, d), m: M(x, yy + h / 2, zz), c, sh: sh == null ? 0.05 : sh });
+    for (const x of [-0.3, -0.12, 0.12, 0.3]) box(0.05, 0.22, 0.05, x, y - 0.06, z - 0.035, '#25221f', 0);
+    if (ep >= 4) for (let i = 0; i < 8; i++) box(0.11, 0.11, 0.08, -0.385 + i * 0.11, y, z, i % 2 ? '#f2f2ee' : '#d83a2a', 0);
+    else { box(0.88, 0.11, 0.08, 0, y, z, '#5a3a1e', 0.1); for (const x of [-0.41, 0.41]) box(0.06, 0.125, 0.09, x, y - 0.008, z, '#2e2a26', 0); }
+    box(0.07, 0.08, 0.03, 0, y - 0.1, z + 0.05, '#d8b040', 0); // padlock
+    return P;
+  },
+  gateGeo(kind, ep, a, b, c, d) {
+    const key = 'G' + kind + ep + '_' + a + '_' + b + '_' + c + '_' + d; let g = this.protos.get(key);
+    if (!g) { g = this.merge(kind === 's' ? this.gateParts(ep, a, b, c, d) : kind === 'l' ? this.leafParts(ep, a) : this.barParts(ep)); this.protos.set(key, g); }
+    return g;
+  },
+  // a gate piece: the fixed parts, two leaves that swing open to the back when the owner's or an ally's people come near
+  // (never for enemies; never while locked), and a bar across them while it is locked
   syncGate(e, ep, ci, o) {
-    const nb = (dx, dy) => G.ents.some(g => g.k === 2 && g.t === 'gate' && g.o === e.o && g.x === e.x + dx && g.y === e.y + dy);
-    const wl = (dx, dy) => G.ents.some(g => g.k === 2 && (g.t === 'wall' || g.t === 'gate') && g.o === e.o && g.x === e.x + dx && g.y === e.y + dy);
-    const alongX = (nb(1, 0) || nb(-1, 0)) || (!(nb(0, 1) || nb(0, -1)) && (wl(1, 0) || wl(-1, 0)));
-    const endA = alongX ? !nb(-1, 0) : !nb(0, -1), endB = alongX ? !nb(1, 0) : !nb(0, 1);
-    const key = 'gate' + ep + '_' + ci + '_' + alongX + endA + endB + '_' + e.x + '_' + e.y;
+    const gi = R.gateInfo(e), Q = this.GATE;
+    // turned a quarter for a wall along z (local +x then runs to world -z), so the two ends swap
+    const la = gi.ax ? gi.endA : gi.endB, lb = gi.ax ? gi.endB : gi.endA, dmg = e.done && e.hp < maxHp(e) * 0.45 ? 1 : 0;
+    const key = 'gate' + ep + '_' + ci + '_' + gi.ax + la + lb + dmg;
+    const mat = this.mat('bld', () => this.stdMat({ vertexColors: true, flatShading: true, roughness: 0.8 }));
     if (!o || o.userData.key !== key) {
       if (o) this.scene.remove(o);
-      const M = c => this.mat('gate_' + c, () => this.stdMat({ color: c, roughness: 0.85, flatShading: true }));
-      const stone = ['#7a5a36', '#9a917f', '#8a8478', '#a39a88', '#8c9095', '#c4ccd4'][ep] || '#8a8478';
-      const dark = ep >= 4 ? '#3a4048' : ep === 0 ? '#5a3c20' : '#3a2a18';
-      const grp = new THREE.Group(), add = (geo, c, x, y, z) => { const m = new THREE.Mesh(geo, M(c)); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; grp.add(m); return m; };
-      const hh = 0.62, L = (x, z) => alongX ? [x, z] : [z, x]; // x along the gate, z across it
-      // beam and battlement over the opening
-      { const [w, d] = L(1.0, 0.42); add(new THREE.BoxGeometry(w, 0.16, d), stone, 0, hh + 0.08, 0); }
-      for (let k = -1; k <= 1; k++) { const [x, z] = L(k * 0.34, 0), [w, d] = L(0.16, 0.42); add(new THREE.BoxGeometry(w, 0.1, d), stone, x, hh + 0.21, z); }
-      // towers at the two ends, with a cone or flat roof and an owner-colour band
-      for (const [isEnd, sgn] of [[endA, -1], [endB, 1]]) {
-        if (!isEnd) continue;
-        const [x, z] = L(sgn * 0.42, 0);
-        if (ep === 0) { add(new THREE.CylinderGeometry(0.13, 0.15, hh + 0.4, 7), '#6e4a28', x, (hh + 0.4) / 2, z); add(new THREE.ConeGeometry(0.17, 0.22, 7), '#a07a48', x, hh + 0.51, z); }
-        else {
-          const r = 0.2; add(ep >= 4 ? new THREE.BoxGeometry(r * 2, hh + 0.42, r * 2) : new THREE.CylinderGeometry(r, r * 1.12, hh + 0.42, 10), stone, x, (hh + 0.42) / 2, z);
-          add(new THREE.CylinderGeometry(r * 1.05, r * 1.05, 0.06, ep >= 4 ? 4 : 10), COLORS[ci].c, x, hh + 0.3, z);
-          if (ep >= 2 && ep <= 3) add(new THREE.ConeGeometry(r * 1.25, 0.32, 10), ep === 2 ? '#8a3a2a' : '#4a5a6a', x, hh + 0.58, z);
-          else add(new THREE.CylinderGeometry(r * 1.15, r * 1.15, 0.08, ep >= 4 ? 4 : 10), stone, x, hh + 0.46, z);
-        }
-      }
-      // the portcullis: vertical bars with cross bars, slides up into the beam
-      const door = new THREE.Group(); grp.add(door); grp.userData.door = door;
-      const bars = 6;
-      for (let k = 0; k < bars; k++) { const [x, z] = L(-0.42 + k * 0.84 / (bars - 1), 0); const m = new THREE.Mesh(new THREE.BoxGeometry(0.035, hh - 0.02, 0.035), M(dark)); m.position.set(x, (hh - 0.02) / 2, z); m.castShadow = true; door.add(m); }
-      for (const y of [0.12, 0.32, 0.5]) { const [w, d] = L(0.9, 0.03); const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, d), M(dark)); m.position.set(0, y, 0); door.add(m); }
+      const grp = new THREE.Group(), mk = (geo, par) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; (par || grp).add(m); return m; };
+      const ms = [mk(this.gateGeo('s', ep, ci, la, lb, dmg))];
+      const leaf = sg => { const p = new THREE.Group(); p.position.set(-sg * Q.hx, 0, Q.hz); grp.add(p); ms.push(mk(this.gateGeo('l', ep, sg), p)); return p; };
+      grp.userData.L = leaf(1); grp.userData.R = leaf(-1);
+      const bar = mk(this.gateGeo('b', ep)); ms.push(bar); grp.userData.bar = bar;
+      grp.rotation.y = gi.ax ? 0 : Math.PI / 2;
       grp.position.set(e.x + 0.5, 0, e.y + 0.5);
-      grp.userData.key = key; grp.userData.open = 0;
+      grp.userData.key = key; grp.userData.ms = ms; grp.userData.fade = false;
       this.scene.add(grp); this.bobj.set(e.id, grp); o = grp;
     }
     const p = e.done ? 1 : clamp(e.prog || 0, 0, 1);
     o.scale.set(1, 0.08 + 0.92 * p, 1);
-    // open while an own (or allied) soldier or worker is close and the gate isn't locked
-    const locked = e.lk || e.lkN, cx = e.x + 0.5, cy = e.y + 0.5;
-    let near = false;
-    if (e.done && !locked) for (const u of G.ents) if (u.k === 1 && (u.o === e.o || (typeof allied === 'function' && allied(u.o, e.o))) && !UT[u.t].air && Math.abs(u.x - cx) < 2.6 && Math.abs(u.y - cy) < 2.6) { near = true; break; }
-    const k = o.userData.open = clamp(o.userData.open + (near ? 1 : -1) * (R.dt || 0.016) * 2.2, 0, 1);
-    if (o.userData.door) { o.userData.door.position.y = k * 0.5; o.userData.door.scale.y = 1 - k * 0.55; }
+    const k = e.done ? R.gateK(e) : 0, a = k * k * (3 - 2 * k) * Math.PI / 2;
+    o.userData.L.rotation.y = a; o.userData.R.rotation.y = -a;
+    o.userData.L.visible = o.userData.R.visible = e.done;
+    o.userData.bar.visible = e.done && !!(e.lk || e.lkN) && k < 0.05;
+    // see-through while someone stands hidden just behind it (but not in the gateway's own way through, seen through the open arch)
+    const f = e.done && R.gateHides(e, gi, k);
+    if (f !== o.userData.fade) { o.userData.fade = f; const fm = f ? this.fadeMat() : mat; for (const m of o.userData.ms) m.material = fm; }
   },
   // ---------- units: one instanced mesh per body part, posed every frame ----------
   buildUnitMeshes(w) {

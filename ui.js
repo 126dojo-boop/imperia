@@ -1253,6 +1253,12 @@ function boot() {
   SND.vol = VOLS[vi]; SND.on = VOLS[vi] > 0; showVol();
   for (const b of document.querySelectorAll('.sndBtn')) b.onclick = snd;
   $('bSnd').onclick = snd;
+  // the people's voices: Georgian, the made-up „იმპერიული“, or none; kept on the phone, changes at once, with a sample line
+  const VMS = ['ka', 'auto', 'off'], VMN = { ka: 'გახმოვანება: ქართული', auto: 'გახმოვანება: იმპერიული', babble: 'გახმოვანება: იმპერიული', off: 'გახმოვანება: გამორთული' };
+  const showVm = () => { for (const b of document.querySelectorAll('.vBtn')) b.textContent = VMN[SND.vMode] || VMN.ka; };
+  const vm = () => { SND.init(); const i = VMS.indexOf(SND.vMode === 'babble' ? 'auto' : SND.vMode); SND.setVoiceMode(VMS[(i + 1) % VMS.length]); showVm(); SND.preview(); };
+  for (const b of document.querySelectorAll('.vBtn')) b.onclick = vm;
+  showVm();
   $('rotOk').onclick = () => $('rotate').classList.add('dismissed');
   $('fsBtn').onclick = () => { const el = document.documentElement; try { (el.requestFullscreen || el.webkitRequestFullscreen).call(el).catch(() => UI.toast('სრული ეკრანი აქ არ ირთვება')); } catch (e) { UI.toast('სრული ეკრანი აქ არ ირთვება'); } };
 

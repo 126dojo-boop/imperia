@@ -158,125 +158,14 @@ function startRes(i, e0) {
 }
 
 // ---- map generation ----
-// map kinds: 0 random mix, 1 plains, 2 forest, 3 lakes, 4 desert, 5 river through the middle, 6 inland sea
+// map kinds: 0 random (one of the others or a mix), 1 plains, 2 forest, 3 lakes, 4 desert, 5 rivers, 6 sea
+// Every game is laid out anew from the seed: where each player starts, the shape of the water, woods and open ground,
+// and where the resources lie. Whatever matters for play is placed the same way for every player: each piece is put
+// down together with its copies turned round the map's centre by the angle between the starts, and only where every
+// copy fits, so each player has the same deposits, woods, berries, fish and game around them.
 function genMap(rnd, np, mt) {
-  mt = mt | 0;
-  G.ter = new Uint8Array(N * N);   // 0 grass,1 lush,2 dirt,3 sand,4 water,5 shallow ford
-  G.blk = new Uint8Array(N * N);   // 0 free, 1 water, 2 resource, 3 building, 4 farm field, 5 bridge
-  G.resAt = new Int32Array(N * N).fill(-1);
-  // value noise
-  const noise = (sc, s2) => {
-    const g = [], gs = Math.ceil(N / sc) + 2;
-    for (let i = 0; i < gs * gs; i++) g.push(rnd());
-    return (x, y) => {
-      const fx = x / sc, fy = y / sc, ix0 = Math.floor(fx), iy0 = Math.floor(fy), tx = fx - ix0, ty = fy - iy0;
-      const m = gs - 1, ix = ((ix0 % m) + m) % m, iy = ((iy0 % m) + m) % m;
-      const a = g[iy * gs + ix], b = g[iy * gs + ix + 1], c = g[(iy + 1) * gs + ix], d = g[(iy + 1) * gs + ix + 1];
-      const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
-      return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
-    };
-  };
-  const n1 = noise(9), n2 = noise(5);
-  const starts = [[9, 9], [N - 10, N - 10], [N - 10, 9], [9, N - 10]];
-  if (np === 3) starts.splice(3, 1);
-  G.starts = starts.slice(0, np);
-  const nearStart = (x, y, r) => G.starts.some(s => dist(x, y, s[0], s[1]) < r);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const v = n1(x, y), w = n2(x, y);
-    let t = v > 0.62 ? 1 : (w > 0.72 ? 2 : 0);
-    if (mt === 4) t = v > 0.7 ? 2 : (w > 0.78 ? 0 : 3);
-    if (mt === 1 && t === 1 && w < 0.5) t = 0;
-    G.ter[y * N + x] = t;
-  }
-  const wet = (x, y) => { G.ter[y * N + x] = 4; G.blk[y * N + x] = 1; };
-  const shore = (x, y) => { if (G.ter[y * N + x] !== 4 && G.ter[y * N + x] !== 5) G.ter[y * N + x] = 3; };
-  if (mt === 5) { // a river from top to bottom splits the map; two shallow fords near the edges
-    const ph = rnd() * 6;
-    for (let y = 0; y < N; y++) {
-      const cx = N / 2 + Math.sin(y * 0.13 + ph) * 3.2 + (n2(y * 2, 7) - 0.5) * 2, hw = 1.6 + n1(y * 3, 3) * 0.9;
-      const ford = Math.abs(y - 7) < 1.5 || Math.abs(y - (N - 8)) < 1.5;
-      for (let x = 0; x < N; x++) { const d = Math.abs(x + 0.5 - cx); if (d < hw) { if (ford) { G.ter[y * N + x] = 5; } else wet(x, y); } else if (d < hw + 1.4) shore(x, y); }
-    }
-  }
-  if (mt === 6) { // a large sea in the middle, land all around it
-    for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
-      const d = dist(x + 0.5, y + 0.5, N / 2, N / 2) + (n1(x * 1.5, y * 1.5) - 0.5) * 6;
-      const k = N / 64; if (d < 15 * k) wet(x, y); else if (d < 15 * k + 1.6) shore(x, y);
-    }
-  }
-  // lakes
-  const AREA = (N * N) / 4096; // bigger maps get more of everything
-  const lakes = Math.round(([3 + Math.floor(rnd() * 3), 1 + Math.floor(rnd() * 2), 2, 8 + Math.floor(rnd() * 3), 1, 0, 1][mt] || 0) * AREA);
-  for (let l = 0; l < lakes; l++) {
-    let cx, cy, tries = 0;
-    do { cx = 8 + rnd() * (N - 16); cy = 8 + rnd() * (N - 16); tries++; } while (nearStart(cx, cy, 16) && tries < 50);
-    if (tries >= 50) continue;
-    const r = (mt === 3 ? 2.6 + rnd() * 3.4 : mt === 4 ? 1.6 + rnd() : 2.2 + rnd() * 2.8);
-    for (let y = Math.floor(cy - r - 2); y <= cy + r + 2; y++) for (let x = Math.floor(cx - r - 2); x <= cx + r + 2; x++) {
-      if (x < 1 || y < 1 || x >= N - 1 || y >= N - 1) continue;
-      const d = dist(x + 0.5, y + 0.5, cx, cy) + (n2(x * 3, y * 3) - 0.5) * 1.6;
-      if (d < r) wet(x, y);
-      else if (d < r + 1.3) shore(x, y);
-    }
-  }
-  const free = (x, y) => x >= 1 && y >= 1 && x < N - 1 && y < N - 1 && G.blk[y * N + x] === 0;
-  const addRes = (t, x, y) => {
-    if (!free(x, y)) return false;
-    const id = G.res.length;
-    G.res.push({ id, t, x, y, a: RT[t].amt, v: Math.floor(rnd() * 1000) });
-    G.blk[y * N + x] = 2; G.resAt[y * N + x] = id;
-    return true;
-  };
-  const reserved = (x, y) => G.starts.some(s => x >= s[0] - 3 && x <= s[0] + 4 && y >= s[1] - 3 && y <= s[1] + 4);
-  const blob = (t, cx, cy, count, spread) => {
-    let placed = 0;
-    for (let i = 0; i < count * 4 && placed < count; i++) {
-      const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * spread;
-      const x = Math.round(cx + Math.cos(a) * r), y = Math.round(cy + Math.sin(a) * r);
-      if (reserved(x, y)) continue;
-      if (addRes(t, x, y)) placed++;
-    }
-  };
-  const cluster = (t, cx, cy, n) => {
-    const offs = [[0, 0], [1, 0], [0, 1], [1, 1], [-1, 0], [0, -1], [2, 1], [1, 2]];
-    for (let i = 0; i < n; i++) { const o = offs[i]; if (!reserved(cx + o[0], cy + o[1])) addRes(t, cx + o[0], cy + o[1]); }
-  };
-  // fair starting resources: same layout rotated per start
-  const base = rnd() * Math.PI * 2;
-  for (let i = 0; i < G.starts.length; i++) {
-    const [sx, sy] = G.starts[i];
-    const toC = Math.atan2(N / 2 - sy, N / 2 - sx);
-    const at = (ang, r) => [Math.round(sx + 0.5 + Math.cos(toC + ang) * r), Math.round(sy + 0.5 + Math.sin(toC + ang) * r)];
-    let p = at(-1.2, 6); blob('berry', p[0], p[1], 7, 1.8);
-    p = at(1.1, 7); cluster('gold', p[0], p[1], 5);
-    p = at(2.3, 7.5); cluster('stone', p[0], p[1], 4);
-    p = at(Math.PI, 8.5); blob('tree', p[0], p[1], 34, 3.6);
-    p = at(-2.4, 10); blob('tree', p[0], p[1], 22, 3);
-    p = at(0.1, 13); cluster('gold', p[0], p[1], 4);
-    p = at(-0.55, 11.5); cluster('iron', p[0], p[1], 4);
-  }
-  // scattered forests
-  const forests = Math.round([16, 9, 30, 14, 5, 16, 14][mt] * (N * N) / 4096);
-  for (let i = 0; i < forests; i++) {
-    let cx, cy, tries = 0;
-    do { cx = 3 + rnd() * (N - 6); cy = 3 + rnd() * (N - 6); tries++; } while (nearStart(cx, cy, 11) && tries < 40);
-    blob('tree', cx, cy, 14 + Math.floor(rnd() * 26), 2.5 + rnd() * 2.5);
-  }
-  for (let i = 0; i < Math.round(6 * (N * N) / 4096 / 3) * 3; i++) {
-    let cx, cy, tries = 0;
-    do { cx = 10 + rnd() * (N - 20); cy = 10 + rnd() * (N - 20); tries++; } while (nearStart(cx, cy, 15) && tries < 40);
-    cluster(['gold', 'stone', 'iron'][i % 3], Math.round(cx), Math.round(cy), 5);
-  }
-  for (let i = 0; i < Math.round(6 * (N * N) / 4096); i++) blob('berry', 8 + rnd() * (N - 16), 8 + rnd() * (N - 16), 5, 1.5);
-  // fish in deep water, away from the shore
-  for (let y = 2; y < N - 2; y++) for (let x = 2; x < N - 2; x++) {
-    if (G.blk[y * N + x] !== 1 || rnd() > 0.045) continue;
-    let deep = true; for (let j = -1; j <= 1 && deep; j++) for (let i = -1; i <= 1; i++) if (G.ter[(y + j) * N + x + i] !== 4) { deep = false; break; }
-    if (!deep) continue;
-    const id = G.res.length; G.res.push({ id, t: 'fish', x, y, a: RT.fish.amt, v: Math.floor(rnd() * 1000) }); G.blk[y * N + x] = 2; G.resAt[y * N + x] = id;
-  }
-  G.resInit = G.res.map(r => r.a);
-  spawnAnimals(rnd);
+  // a layout that leaves the starts short of deposits or woods (too much water close by) is drawn again, with less water
+  for (let a = 0; a < 6; a++) { G.res = []; if (genLand(rnd, np, mt, a) || a === 5) break; }
   // starting town centers and workers
   for (let i = 0; i < G.players.length; i++) {
     const [sx, sy] = G.starts[i];
@@ -288,8 +177,344 @@ function genMap(rnd, np, mt) {
   }
   updatePop();
 }
+function genLand(rnd, np, mt, tryN) {
+  mt = mt | 0; np = Math.max(1, np | 0);
+  const wetK = Math.max(0.5, 1 - 0.12 * (tryN | 0));
+  G.ter = new Uint8Array(N * N);   // 0 grass,1 lush,2 dirt,3 sand,4 water,5 shallow ford
+  G.blk = new Uint8Array(N * N);   // 0 free, 1 water, 2 resource, 3 building, 4 farm field, 5 bridge
+  G.resAt = new Int32Array(N * N).fill(-1);
+  const rr = (a, b) => a + rnd() * (b - a), ri = (a, b) => a + Math.floor(rnd() * (b - a + 1)), chance = p => rnd() < p;
+  const PI = Math.PI, C = N / 2, AREA = (N * N) / 4096;
+  // value noise
+  const noise = (sc) => {
+    const g = [], gs = Math.ceil(N / sc) + 2;
+    for (let i = 0; i < gs * gs; i++) g.push(rnd());
+    return (x, y) => {
+      const fx = x / sc, fy = y / sc, ix0 = Math.floor(fx), iy0 = Math.floor(fy), tx = fx - ix0, ty = fy - iy0;
+      const m = gs - 1, ix = ((ix0 % m) + m) % m, iy = ((iy0 % m) + m) % m;
+      const a = g[iy * gs + ix], b = g[iy * gs + ix + 1], c = g[(iy + 1) * gs + ix], d = g[(iy + 1) * gs + ix + 1];
+      const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+      return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
+    };
+  };
+  // the random map is one of the kinds, or a mix of them (kind 0)
+  const kind = mt === 0 ? ri(0, 6) : mt;
+  G.kind = kind;
+  // ---- where the players start: round the map's centre, evenly apart, turned and pushed out differently each game ----
+  const dir = chance(0.5) ? 1 : -1, step = dir * 2 * PI / np;
+  const th0 = rr(0, 2 * PI);
+  const sq = np === 3 ? 0 : rr(0.25, 1);           // 0: on a circle, 1: right into the corners
+  const reach = kind === 6 ? rr(0.95, 1) : rr(0.82, 1);
+  const h = C - 9;
+  const rot = (k, x, y, a) => { const t = (a == null ? step : a) * k, c = Math.cos(t), s = Math.sin(t), dx = x - C, dy = y - C; return [C + dx * c - dy * s, C + dx * s + dy * c]; };
+  const rotT = (k, x, y) => { const p = rot(k, x + 0.5, y + 0.5); return [Math.floor(p[0]), Math.floor(p[1])]; };
+  const m0 = Math.max(Math.abs(Math.cos(th0)), Math.abs(Math.sin(th0))), r0 = h * reach / Math.pow(m0, sq);
+  const s0 = [clamp(Math.floor(C + Math.cos(th0) * r0), 9, N - 10), clamp(Math.floor(C + Math.sin(th0) * r0), 9, N - 10)];
+  const slotPos = []; for (let k = 0; k < np; k++) slotPos.push(rotT(k, s0[0], s0[1]));
+  const R0 = dist(s0[0] + 0.5, s0[1] + 0.5, C, C);  // every start is this far from the centre
+  // who sits where changes every game; allies sit next to each other
+  const sh = []; for (let i = 0; i < np; i++) sh.push(i);
+  for (let i = np - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const t = sh[i]; sh[i] = sh[j]; sh[j] = t; }
+  const tmOf = i => { const p = G.players && G.players[i]; return p && p.tm ? 'T' + p.tm : 'P' + i; };
+  const keys = []; for (const i of sh) if (!keys.includes(tmOf(i))) keys.push(tmOf(i));
+  const ring = []; for (const k of keys) for (const i of sh) if (tmOf(i) === k) ring.push(i);
+  const off = Math.floor(rnd() * np);
+  G.starts = new Array(np);
+  for (let s = 0; s < np; s++) G.starts[ring[(s + off) % np]] = slotPos[s];
+  const startD = (x, y) => { let d = 1e9; for (const s of slotPos) d = Math.min(d, dist(x + 0.5, y + 0.5, s[0] + 0.5, s[1] + 0.5)); return d; };
+  // how clearly a tile belongs to one start: the second nearest start's distance less the nearest's
+  const ownM = (x, y) => { let a = 1e9, b = 1e9; for (const s of slotPos) { const d = dist(x + 0.5, y + 0.5, s[0] + 0.5, s[1] + 0.5); if (d < a) { b = a; a = d; } else if (d < b) b = d; } return b - a; };
+  const nearStart = (x, y, r) => slotPos.some(s => dist(x, y, s[0] + 0.5, s[1] + 0.5) < r);
+  const gapA = th0 + step / 2; // the direction between the first two starts
+  // ---- the kind's plan for this game ----
+  const P = {
+    lakes: [ri(2, 5), ri(1, 2), ri(1, 3), ri(8, 11), ri(2, 4), ri(0, 1), ri(0, 1)][kind],
+    forests: [16, 9, 30, 14, 5, 16, 14][kind] * rr(0.8, 1.2),
+    river: kind === 5 || (kind === 0 && chance(0.35)),
+    sea: kind === 6, belts: (kind === 2 && chance(0.55)) || (kind === 0 && chance(0.2)),
+    pond: kind === 0 && chance(0.3), sand: kind === 4 || (kind === 0 && chance(0.15)),
+  };
+  // ---- water: a distance field, below 0 is water ----
+  const wd = new Float32Array(N * N).fill(99), ford = new Uint8Array(N * N);
+  const disc = (x, y, r, arr, v) => {
+    for (let Y = Math.max(0, Math.floor(y - r - 2)); Y <= Math.min(N - 1, y + r + 2); Y++) for (let X = Math.max(0, Math.floor(x - r - 2)); X <= Math.min(N - 1, x + r + 2); X++) {
+      const d = dist(X + 0.5, Y + 0.5, x, y) - r, i = Y * N + X;
+      if (arr) { if (d < 0) arr[i] = v; } else if (d < wd[i]) wd[i] = d;
+    }
+  };
+  // a winding line from (x,y) heading a0 until it leaves the map (or after len tiles)
+  const wind = (x, y, a0, len, amp, fq) => {
+    const ph = rr(0, 2 * PI), curl = rr(-0.7, 0.7), pts = [];
+    if (amp == null) amp = rr(0.05, 0.55); if (fq == null) fq = rr(0.06, 0.22);
+    for (let s = 0; s < (len || N * 2); s += 0.5) {
+      const a = a0 + curl * s / N + amp * (Math.sin(s * fq + ph) - Math.sin(ph));
+      x += Math.cos(a) * 0.5; y += Math.sin(a) * 0.5; pts.push([x, y, s, a]);
+      if (x < -3 || y < -3 || x > N + 3 || y > N + 3) break;
+    }
+    return pts;
+  };
+  const wN = noise(4);
+  // rivers (and the sea's channels) run between the players: through the middle for two (straight across, bent or
+  // S-shaped), one arm between each two neighbours for three or four (a fork from the middle), or for four players
+  // sometimes one river between two pairs; crossings (fords, or land bridges across a channel) lie somewhere new each game
+  const rivers = (hwLo, hwHi, crossV, crossLen) => {
+    let ord = np, a0 = gapA;
+    if (np === 2 || np === 1) { ord = 2; a0 = th0 + PI / 2; }
+    else if (np === 4 && chance(0.4)) { ord = 2; a0 = th0 + step * 1.5; }
+    const st = ord === np ? step : 2 * PI / ord;
+    let arms = null;
+    for (let tr = 0; tr < 30 && !arms; tr++) {
+      const damp = 1 - tr / 30, hw = rr(hwLo, hwHi) * (1 + (N / 64 - 1) * 0.25), A = [];
+      A.push({ pts: wind(C, C, a0, 0, rr(0.05, 0.55) * damp, rr(0.06, 0.22)), hw });
+      if (chance(0.4)) { // a branch splits off and runs to the edge on its own
+        const m = A[0].pts, k = Math.floor(m.length * rr(0.35, 0.6)), q = m[k];
+        if (q) A.push({ pts: wind(q[0], q[1], q[3] + (chance(0.5) ? 1 : -1) * rr(0.45, 0.8), 0, rr(0.05, 0.4) * damp), hw: hw * 0.8, s0: q[2] });
+      }
+      let ok = true;
+      for (const a of A) for (const p of a.pts) for (let k = 0; k < ord && ok; k++) { const [x, y] = rot(k, p[0], p[1], st); if (x > -2 && y > -2 && x < N + 2 && y < N + 2 && nearStart(x, y, 9 + a.hw * 1.3)) ok = false; }
+      if (ok) arms = A;
+    }
+    if (!arms) arms = [{ pts: wind(C, C, a0, 0, 0, 0.1), hw: hwLo }];
+    for (const a of arms) {
+      const nf = ri(1, 2), fs = [], fl = crossLen * rr(0.8, 1.3);
+      const L = a.pts.length ? a.pts[a.pts.length - 1][2] : 0, lo = a.s0 ? 3 : 4 + a.hw;
+      for (let f = 0; f < nf; f++) fs.push(rr(lo, Math.max(lo + 1, Math.min(L - 4, h * 1.2))));
+      for (const p of a.pts) {
+        const w = a.hw * (0.85 + 0.35 * wN(p[0] * 3, p[1] * 3));
+        const isF = fs.some(s => Math.abs(p[2] - s) < 0.26);
+        for (let k = 0; k < ord; k++) {
+          const [x, y] = rot(k, p[0], p[1], st); disc(x, y, w);
+          if (!isF) continue;
+          // a crossing: a strip a few tiles long straight across
+          const fa = p[3] + st * k, ca = Math.cos(fa), sa = Math.sin(fa);
+          for (let Y = Math.floor(y - w - 4); Y <= y + w + 4; Y++) for (let X = Math.floor(x - w - 4); X <= x + w + 4; X++) {
+            if (X < 0 || Y < 0 || X >= N || Y >= N) continue;
+            const dx = X + 0.5 - x, dy = Y + 0.5 - y, al = dx * ca + dy * sa, pe = -dx * sa + dy * ca;
+            if (Math.abs(al) < fl && Math.abs(pe) < w + 2.2) ford[Y * N + X] = crossV;
+          }
+        }
+      }
+    }
+    if (np >= 3 && chance(0.35)) disc(C, C, rr(2.5, 4.5)); // a pool where the arms meet
+  };
+  if (P.river) rivers(1.4, 2.2, 1, 1.6);
+  let island = 0, seaKind = '';
+  if (P.sea) {
+    // the sea's shape is new each game: a round sea, a sea with bays toward the gaps between the players, straits that
+    // reach the map's edge (the lands then meet only by ship or bridge), an island in the middle, gulfs coming in from the
+    // edges, or wide channels between the players with land bridges across
+    seaKind = ['round', 'bays', 'bays', 'strait', 'island', 'gulfs', 'channel'][ri(0, 6)];
+    const Rmax = Math.max(6, (R0 - 10) * wetK);
+    const symDisc = (x, y, r, m) => { const ps = []; for (let k = 0; k < np; k++) { const p = rot(k, x, y); if (nearStart(p[0], p[1], r + m)) return false; ps.push(p); } for (const p of ps) disc(p[0], p[1], r); return true; };
+    const band = (x, y, a, len, w1, w2, stop) => {
+      const pts = wind(x, y, a, len, rr(0.05, 0.35), rr(0.08, 0.2)), L = pts.length ? pts[pts.length - 1][2] : 1;
+      for (const p of pts) { const ed = Math.min(p[0], p[1], N - p[0], N - p[1]); if (ed < stop) break; if (!symDisc(p[0], p[1], w1 + (w2 - w1) * p[2] / Math.max(1, L), 10)) break; }
+    };
+    const bumps = (n, Rs) => { for (let b = n; b > 0; b--) { const a = rr(0, 2 * PI), d = Rs * rr(0.6, 1.05); symDisc(C + Math.cos(a) * d, C + Math.sin(a) * d, rr(2, 5), 10); } };
+    if (seaKind === 'round' || seaKind === 'island') { const Rs = Rmax * rr(0.75, 1); symDisc(C, C, Rs, 9); bumps(ri(2, 6), Rs); if (seaKind === 'island' && Rs >= 9) island = Rs * rr(0.3, 0.5); else seaKind = 'round'; }
+    else if (seaKind === 'bays' || seaKind === 'strait') {
+      const Rs = Rmax * rr(0.45, 0.8); symDisc(C, C, Rs, 9);
+      const lobes = ri(1, 2);
+      for (let l = 0; l < lobes; l++) band(C, C, gapA + (l ? rr(-0.35, 0.35) * Math.abs(step) : 0), 0, Rs * 0.7, rr(1.8, 4.5), seaKind === 'strait' && !l ? -9 : rr(6, 11));
+      bumps(ri(0, 3), Rs);
+    } else if (seaKind === 'gulfs') {
+      let ex = C, ey = C; while (ex > 0 && ey > 0 && ex < N && ey < N) { ex += Math.cos(gapA) * 0.5; ey += Math.sin(gapA) * 0.5; }
+      const L = dist(ex, ey, C, C);
+      for (let g = ri(1, 2); g > 0; g--) band(ex, ey, gapA + PI + rr(-0.3, 0.3), L * rr(0.45, 0.85), rr(4, 7), rr(1.5, 3), -99);
+      if (chance(0.4)) symDisc(C, C, rr(3, 6), 8);
+    } else rivers(2.8, 4.5, 2, 1.9);
+  }
+  G.seaKind = seaKind;
+  if (P.pond) disc(C, C, rr(3, Math.max(3.5, R0 - 16)));
+  // lakes: every lake has a copy at every other start
+  const perP = Math.max(0, Math.round(P.lakes * AREA / np));
+  for (let l = 0; l < perP; l++) {
+    for (let tr = 0; tr < 40; tr++) {
+      const r = (kind === 3 ? rr(2.6, 6) : kind === 4 ? rr(1.6, 2.8) : rr(2.2, 5)) * wetK;
+      const x = rr(6, N - 6), y = rr(6, N - 6);
+      const parts = [[0, 0, r]]; for (let q = ri(0, 2); q > 0; q--) { const a = rr(0, 2 * PI), d = r * rr(0.5, 0.9); parts.push([Math.cos(a) * d, Math.sin(a) * d, r * rr(0.5, 0.8)]); }
+      let ok = true;
+      for (let k = 0; k < np && ok; k++) for (const [dx, dy, pr] of parts) { const [X, Y] = rot(k, x + dx, y + dy); if (X < 3 || Y < 3 || X > N - 3 || Y > N - 3 || nearStart(X, Y, pr + 11)) { ok = false; break; } }
+      if (!ok) continue;
+      for (let k = 0; k < np; k++) for (const [dx, dy, pr] of parts) { const [X, Y] = rot(k, x + dx, y + dy); disc(X, Y, pr); }
+      break;
+    }
+  }
+  // the ground: patches of grass, lush grass and dirt (or sand in the desert)
+  const n1 = noise(rr(6.5, 12)), n2 = noise(rr(3.5, 6.5)), nC = noise(3);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, v = n1(x, y), w = n2(x, y);
+    let t = v > 0.62 ? 1 : (w > 0.72 ? 2 : 0);
+    if (P.sand) t = v > 0.7 ? 2 : (w > 0.78 ? 0 : 3);
+    if (kind === 1 && t === 1 && w < 0.5) t = 0;
+    let d = wd[i] + (nC(x, y) - 0.5) * 1.4, beach = false;
+    if (island) { const di = dist(x + 0.5, y + 0.5, C, C) - island - (nC(x + 40, y) - 0.5) * 2; if (di < 0) { d = 99; beach = di > -1.3; } }
+    if (startD(x, y) < 6.5) d = Math.max(d, 2);
+    if (x < 1 || y < 1 || x >= N - 1 || y >= N - 1) { if (!(P.river || P.sea)) d = Math.max(d, 2); }
+    if (d < 0 && ford[i] === 2) d = 1.5; // a land bridge across a channel
+    if (d < 0) { if (ford[i]) { G.ter[i] = 5; } else { G.ter[i] = 4; G.blk[i] = 1; } }
+    else { if (d < 1.3 || beach) t = 3; else if (P.sand && d < 4) t = d < 2.6 ? 1 : 0; G.ter[i] = t; }
+  }
+  // every start must reach the others over land (or fords), except across the straits of the sea map
+  const reach0 = () => {
+    const seen = new Uint8Array(N * N), st = [slotPos[0][1] * N + slotPos[0][0]]; seen[st[0]] = 1;
+    while (st.length) { const i = st.pop(), x = i % N, y = (i / N) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= N || Y >= N) continue; const j = Y * N + X; if (!seen[j] && G.ter[j] !== 4) { seen[j] = 1; st.push(j); } } }
+    return seen;
+  };
+  if (seaKind !== 'strait') for (let tr = 0; tr < np; tr++) {
+    const seen = reach0(); const lost = slotPos.findIndex(s => !seen[s[1] * N + s[0]]); if (lost < 0) break;
+    const a = slotPos[0], b = slotPos[lost], n = Math.ceil(dist(a[0], a[1], b[0], b[1]));
+    for (let k = 0; k < np; k++) for (let s = 0; s <= n; s++) {
+      const [x, y] = rot(k, a[0] + 0.5 + (b[0] - a[0]) * s / n, a[1] + 0.5 + (b[1] - a[1]) * s / n);
+      for (let j = -1; j <= 1; j++) for (let q = -1; q <= 1; q++) { const X = Math.floor(x) + q, Y = Math.floor(y) + j; if (X < 0 || Y < 0 || X >= N || Y >= N) continue; const i = Y * N + X; if (G.ter[i] === 4) { G.ter[i] = P.river ? 5 : 3; G.blk[i] = 0; } }
+    }
+  }
+  // passages: winding ways from each start to its neighbours that stay open (no trees or deposits on them)
+  const keep = new Uint8Array(N * N);
+  const pass = (a, b) => {
+    const nz = noise(rr(5, 10)), g = new Float64Array(N * N).fill(1e9), came = new Int32Array(N * N).fill(-1), heap = [];
+    const push = (f, n) => { heap.push([f, n]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; const t = heap[p]; heap[p] = heap[i]; heap[i] = t; i = p; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (; ;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; const t = heap[m]; heap[m] = heap[i]; heap[i] = t; i = m; } } return top; };
+    const s = a[1] * N + a[0], e = b[1] * N + b[0]; g[s] = 0; push(0, s);
+    while (heap.length) {
+      const [f, i] = pop(); if (f > g[i]) continue; if (i === e) break;
+      const x = i % N, y = (i / N) | 0;
+      for (let j = -1; j <= 1; j++) for (let q = -1; q <= 1; q++) {
+        if (!j && !q) continue; const X = x + q, Y = y + j; if (X < 1 || Y < 1 || X >= N - 1 || Y >= N - 1) continue;
+        const k = Y * N + X; if (G.ter[k] === 4) continue;
+        if (j && q && (G.ter[y * N + X] === 4 || G.ter[Y * N + x] === 4)) continue;
+        const c = g[i] + (j && q ? 1.414 : 1) * (1 + 6 * nz(X, Y));
+        if (c < g[k]) { g[k] = c; came[k] = i; push(c, k); }
+      }
+    }
+    if (came[e] < 0) return false;
+    for (let i = e; i >= 0 && i !== s; i = came[i]) { const x = i % N, y = (i / N) | 0; for (let j = -1; j <= 1; j++) for (let q = -1; q <= 1; q++) { const X = x + q, Y = y + j; if (X >= 0 && Y >= 0 && X < N && Y < N) keep[Y * N + X] = 1; } }
+    return true;
+  };
+  if (np === 2) { pass(slotPos[0], slotPos[1]); pass(slotPos[1], slotPos[0]); }
+  else if (np > 2) for (let k = 0; k < np; k++) pass(slotPos[k], slotPos[(k + 1) % np]);
+  // ---- resources ----
+  let GAP = 3; // empty tiles between two deposits
+  const mineT = t => t === 'gold' || t === 'stone' || t === 'iron';
+  const isMine = i => { const id = G.resAt[i]; return id >= 0 && mineT(G.res[id].t); };
+  const landOK = (x, y) => { if (x < 1 || y < 1 || x >= N - 1 || y >= N - 1) return false; const i = y * N + x; return G.blk[i] === 0 && G.ter[i] !== 4 && G.ter[i] !== 5 && !keep[i]; };
+  const addRes = (t, x, y) => {
+    const id = G.res.length;
+    G.res.push({ id, t, x, y, a: RT[t].amt, v: Math.floor(rnd() * 1000) });
+    G.blk[y * N + x] = 2; G.resAt[y * N + x] = id;
+  };
+  // put down a piece (tile offsets round an anchor) together with its copies at the other starts, only if all fit
+  const tent = new Map();
+  const place = (t, ax, ay, offs, minD) => {
+    const mine = mineT(t); tent.clear(); const out = [];
+    for (let k = 0; k < np; k++) {
+      const [bx, by] = rotT(k, Math.floor(ax), Math.floor(ay)), mine0 = out.length;
+      for (const [dx, dy] of offs) {
+        const x = bx + dx, y = by + dy, i = y * N + x;
+        if (!landOK(x, y) || tent.has(i) || startD(x, y) < minD || (np > 1 && ownM(x, y) < 2)) return false;
+        const R1 = mine ? GAP : 1;
+        for (let j = -R1; j <= R1; j++) for (let q = -R1; q <= R1; q++) {
+          const X = x + q, Y = y + j; if (X < 0 || Y < 0 || X >= N || Y >= N) continue; const ii = Y * N + X;
+          if (mine) { if (isMine(ii)) return false; const tk = tent.get(ii); if (tk != null && tk !== k) return false; if (Math.abs(j) <= 1 && Math.abs(q) <= 1 && G.blk[ii] === 2) return false; }
+          else if (isMine(ii)) return false;
+        }
+        tent.set(i, k); out.push([x, y]);
+      }
+      if (mine) { // room for the workers round the deposit
+        const mine1 = out.slice(mine0), set = new Set(mine1.map(([x, y]) => y * N + x)), ring = new Set();
+        for (const [x, y] of mine1) for (let j = -1; j <= 1; j++) for (let q = -1; q <= 1; q++) { const X = x + q, Y = y + j, ii = Y * N + X; if (!set.has(ii) && X >= 0 && Y >= 0 && X < N && Y < N && G.blk[ii] === 0 && G.ter[ii] !== 4) ring.add(ii); }
+        if (ring.size < 8) return false;
+      }
+    }
+    for (const [x, y] of out) addRes(t, x, y);
+    return true;
+  };
+  const poly = n => { const c = [[0, 0]]; for (let g = 0; c.length < n && g < 50; g++) { const [x, y] = c[Math.floor(rnd() * c.length)], d = [[1, 0], [-1, 0], [0, 1], [0, -1]][Math.floor(rnd() * 4)]; if (!c.some(o => o[0] === x + d[0] && o[1] === y + d[1])) c.push([x + d[0], y + d[1]]); } return c; };
+  const blob = (t, cx, cy, count, spread, minD) => {
+    let n = 0;
+    for (let i = 0; i < count * 5 && n < count; i++) { const a = rnd() * 2 * PI, r = Math.sqrt(rnd()) * spread; if (place(t, cx + Math.cos(a) * r, cy + Math.sin(a) * r, [[0, 0]], minD)) n++; }
+    return n;
+  };
+  // round the first start: angles and distances are new each game, the same for every player
+  const toC = Math.atan2(C - s0[1] - 0.5, C - s0[0] - 0.5);
+  const at = (a, d) => [s0[0] + 0.5 + Math.cos(toC + a) * d, s0[1] + 0.5 + Math.sin(toC + a) * d];
+  const deposit = (t, dLo, dHi, minD, far) => {
+    const offs = poly(ri(3, 5));
+    for (let w = 0; w < 6; w++) {
+      if (w === 5) GAP = 2;
+      for (let tr = 0; tr < 60; tr++) {
+        const [x, y] = far ? [rr(5, N - 5), rr(5, N - 5)] : at(rr(-PI, PI), rr(dLo, dHi + w * 2));
+        if (far && startD(Math.floor(x), Math.floor(y)) < minD) continue;
+        if (place(t, x, y, offs, minD)) { GAP = 3; return true; }
+      }
+      if (far) break;
+    }
+    GAP = 3; return false;
+  };
+  let miss = 0;
+  miss += !deposit('gold', 7, 9.5, 6); miss += !deposit('stone', 7.5, 10, 6);
+  miss += !deposit('gold', 11, 15, 6); miss += !deposit('stone', 11, 15, 6);
+  miss += !deposit('iron', 9.5, 13, 6); if (chance(0.6)) deposit('iron', 13, 17, 6);
+  for (let n = 0, tr = 0; n < 6 && tr < 20; tr++) { const [x, y] = at(rr(-PI, PI), rr(5, 6.8)); n += blob('berry', x, y, 7 - n, 1.7, 4.5); }
+  // two woods near home; where one place is too cramped the rest grows somewhere else close by
+  const wood = (dLo, dHi, want, sp) => { let n = 0; for (let tr = 0; n < want && tr < 25; tr++) { const [x, y] = at(rr(-PI, PI), rr(dLo, dHi + tr * 0.2)); n += blob('tree', x, y, want - n, sp, 7); } return n; };
+  if (wood(8.5, 11, ri(26, 34), rr(3.2, 3.9)) + wood(10, 14, ri(18, 26), rr(2.6, 3.3)) < 36) miss++;
+  if (island) { // the island's riches, one share for each player on the side that faces them
+    const [x, y] = [C + Math.cos(th0) * island * 0.45, C + Math.sin(th0) * island * 0.45];
+    place('gold', x, y, poly(ri(3, 4)), 0) || place('gold', x, y, [[0, 0], [1, 0], [0, 1]], 0);
+    blob('tree', C + Math.cos(th0 + step / 2) * island * 0.6, C + Math.sin(th0 + step / 2) * island * 0.6, 8, 2, 0);
+  }
+  // further out: more deposits, woods (as groves, or as belts between the players that the passages cut through) and berries
+  const per = v => Math.max(0, Math.round(v * AREA / np));
+  for (const t of ['gold', 'stone', 'iron']) for (let n = Math.max(1, Math.round(AREA * 0.9)); n > 0; n--) deposit(t, 0, 0, 15, true);
+  if (P.belts) {
+    const pts = wind(C, C, gapA + rr(-0.15, 0.15), 0, rr(0.05, 0.4)), bw = rr(1.6, 3.2), gaps = rr(0, 0.25);
+    let skip = 0;
+    for (const p of pts) {
+      if (p[2] % 1) continue; if (skip > 0) { skip--; continue; } if (chance(gaps * 0.15)) { skip = ri(2, 4); continue; }
+      for (let j = -3; j <= 3; j++) for (let q = -3; q <= 3; q++) if (Math.hypot(q, j) <= bw + rnd() * 0.8) place('tree', p[0] + q, p[1] + j, [[0, 0]], 9);
+    }
+  }
+  for (let i = per(P.forests); i > 0; i--) {
+    for (let tr = 0; tr < 30; tr++) { const x = rr(3, N - 3), y = rr(3, N - 3); if (startD(Math.floor(x), Math.floor(y)) < 11) continue; const n = ri(14, 38); blob('tree', x, y, n, kind === 2 ? Math.sqrt(n / 2) : rr(2.5, 5), 9); break; }
+  }
+  for (let i = Math.max(1, per(6)); i > 0; i--) blob('berry', rr(6, N - 6), rr(6, N - 6), 5, 1.5, 12);
+  // fish in deep water, away from the shore
+  const deep = [];
+  for (let y = 2; y < N - 2; y++) for (let x = 2; x < N - 2; x++) {
+    if (G.blk[y * N + x] !== 1) continue;
+    let d = true; for (let j = -1; j <= 1 && d; j++) for (let i = -1; i <= 1; i++) if (G.ter[(y + j) * N + x + i] !== 4) { d = false; break; }
+    if (d) deep.push(y * N + x);
+  }
+  const fishOK = (x, y) => x >= 2 && y >= 2 && x < N - 2 && y < N - 2 && G.blk[y * N + x] === 1 && [-1, 0, 1].every(j => [-1, 0, 1].every(i => G.ter[(y + j) * N + x + i] === 4));
+  for (let want = Math.round(deep.length * 0.045 / np), tr = 0; want > 0 && tr < deep.length; tr++) {
+    const i0 = deep[Math.floor(rnd() * deep.length)], ps = [];
+    for (let k = 0; k < np; k++) { const p = rotT(k, i0 % N, (i0 / N) | 0); if (!fishOK(p[0], p[1]) || (np > 1 && ownM(p[0], p[1]) < 2) || ps.some(o => o[0] === p[0] && o[1] === p[1])) { ps.length = 0; break; } ps.push(p); }
+    if (!ps.length) continue;
+    for (const [x, y] of ps) { const id = G.res.length; G.res.push({ id, t: 'fish', x, y, a: RT.fish.amt, v: Math.floor(rnd() * 1000) }); G.blk[y * N + x] = 2; G.resAt[y * N + x] = id; }
+    want--;
+  }
+  G.resInit = G.res.map(r => r.a);
+  // wild animals: every herd and pack has its copies too
+  G.ani = []; G.aniN = 1;
+  const aFree = (x, y) => x > 2 && y > 2 && x < N - 3 && y < N - 3 && G.blk[Math.floor(y) * N + Math.floor(x)] === 0;
+  const pack = (t, n, minD) => {
+    for (let tr = 0; tr < 60; tr++) {
+      const cx = rr(3, N - 3), cy = rr(3, N - 3), offs = []; for (let k = 0; k < n; k++) offs.push([(rnd() - 0.5) * 2.5, (rnd() - 0.5) * 2.5]);
+      const all = [];
+      for (let k = 0; k < np; k++) { const [x, y] = rot(k, cx, cy); if (!aFree(x, y) || startD(Math.floor(x), Math.floor(y)) < minD || (np > 1 && ownM(Math.floor(x), Math.floor(y)) < 5)) { all.length = 0; break; } const o = offs.map(([dx, dy]) => [x + dx, y + dy]); if (!o.every(([a, b]) => aFree(a, b))) { all.length = 0; break; } all.push([x, y, o]); }
+      if (!all.length) continue;
+      for (const [x, y, o] of all) for (const [ax, ay] of o) G.ani.push({ id: G.aniN++, t, x: ax, y: ay, hp: ANIMALS[t].hp, st: 'idle', f: rnd() * 6.28, hx: x, hy: y, wt: rnd() * 4 });
+      return;
+    }
+  };
+  for (let i = Math.max(1, per(5)); i > 0; i--) pack('deer', 3 + Math.floor(rnd() * 2), 13);
+  for (let i = Math.max(1, per(2)); i > 0; i--) pack('wolf', 2, 20);
+  return !miss;
+}
 
 // ---- wild animals (kept apart from the players' units) ----
+// (the map maker places them now, with a copy for every player; this one is kept for anything that calls it)
 function spawnAnimals(rnd) {
   G.ani = []; G.aniN = 1;
   const A = (N * N) / 4096, free = (x, y) => x > 2 && y > 2 && x < N - 3 && y < N - 3 && G.blk[Math.floor(y) * N + Math.floor(x)] === 0;
@@ -1953,7 +2178,7 @@ const FX = {
   },
 };
 
-// ---- synthesized sound effects and voices (all generated in the browser, no sound files) ----
+// ---- sound effects (generated in the browser) and voices (Georgian from the files in voice/ka/, the made-up tongue generated here) ----
 const SND = {
   ctx: null, on: true, vol: 0.8, last: {}, master: null, noiseBuf: null, amb: null,
   init() {
@@ -1970,6 +2195,7 @@ const SND = {
       this.ambient();
     } catch (e) { this.ctx = null; }
     this.ttsWarm();
+    if (this.vMode === 'ka') this.kaLoad();
   },
   setVol(v) { this.vol = v; this.on = v > 0; if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); if (!this.on) this.hush(); },
   // pan and volume from the position on screen
@@ -2161,22 +2387,32 @@ const SND = {
     }
   },
 
-  // ---------- voices: the people speak a tongue made up for this game ----------
+  // ---------- voices: Georgian (ready-made sound files, the default) or „იმპერიული“, a tongue made up for this game ----------
   // Each situation has its own short phrases. Gather phrases name the resource.
+  // The made-up words are kept apart from English voice commands (exit, stop, end, quit, cancel, hey, OK, close).
   LANG: {
-    out: ['Ubaru!', 'Zoka, zoka!', 'Elumbe!', 'Teyo nambi!', 'Noru dembi!', 'Ompa ruli!'],  // a worker comes out of the house
-    gat: ['Gorum', 'Pakuli', 'Tenna', 'Ubi,'],                                           // "go gather" + the resource word
+    out: ['Lumbaru!', 'Zoka, zoka!', 'Elumbe!', 'Teyo nambi!', 'Noru dembi!', 'Ompa ruli!'],  // a worker comes out of the house
+    gat: ['Gorum', 'Pakuli', 'Pomma', 'Ubi,'],                                           // "go gather" + the resource word
     res: { wood: 'vrena', stone: 'grumak', gold: 'ilzi', iron: 'tumrak', food: 'pulima', fish: 'sulvanu', hunt: 'brokka' },
     gatX: ['Hunsa, hunsa!', 'Pakuli!', 'Gorum, ubi!'],                                  // gather, no resource named
     bld: ['Dirama!', 'Bazzo kel!', 'Tokora!', 'Kuzzu dirama!', 'Remba toki!'],          // sent to build or repair
-    mov: ['Ubi.', 'Ezzu!', 'Vandu!', 'Ubi, vandu!'],                                    // a worker sent somewhere
-    aOut: ['Darrum!', 'Grak tuvo!', 'Ekka voran!'],                                     // a soldier is ready
-    aMov: ['Hurrum!', 'Vok!', 'Brann ezzu!'],                                           // soldiers move
-    aAtk: ['Drakka!', 'Tarak zun!', 'Hadum!', 'Krazzo!'],                               // soldiers attack
-    hOut: ['Ormanda tek!'], hMov: ['Ormu vandu.', 'Ormanda!'], hAtk: ['Ormanda krazzo!', 'Tarak, ormu!'], // the hero
+    mov: ['Ubi.', 'Ombu!', 'Vandu!', 'Ubi, vandu!'],                                    // a worker sent somewhere
+    aOut: ['Darrum!', 'Grak tuvo!', 'Rakka voran!'],                                    // a soldier is ready
+    aMov: ['Hurrum!', 'Vorum!', 'Brann ombu!'],                                         // soldiers move
+    aAtk: ['Drakka!', 'Tarak vuru!', 'Hadum!', 'Krazzo!'],                               // soldiers attack
+    hOut: ['Ormanda gor!'], hMov: ['Ormu vandu.', 'Ormanda!'], hAtk: ['Ormanda krazzo!', 'Tarak, ormu!'], // the hero
     pri: ['Omma selu.', 'Selu ilu.'],                                                   // priests and prophets
   },
-  VGAP: 1500, vT: -1e9, vPri: 0, vMode: 'auto', ttsBad: 0, ttsU: null, ttsV: null, ttsList: null, vNode: null, picks: {}, armT: -1e9,
+  // Georgian lines, as sound files voice/ka/<set>_<situation><n>.ogg (made offline with eSpeak NG, see voice/ka/README.txt).
+  // Sets: wm and wf two worker voices, s soldiers, h the hero, p priests. The texts here say what each file says.
+  KA: {
+    w: { out: ["აბა, საქმეს მივხედოთ!", "მზადა ვარ!", "რით დაგეხმარო?", "აი, მეც მოვედი!", "აბა, დავიწყოთ!", "საქმე მომეცი!"], gat: ["წავედი, მოვიტან!", "ახლავე!", "კარგი, წავედი!", "მივდივარ!"], wood: ["ხეს მოვჭრი!", "ტყეში მივდივარ!", "შეშას მოვიტან!"], stone: ["ქვას მოვიტან!", "ქვის სატეხად წავედი!", "ქვას დავტეხავ!"], gold: ["ოქროს მოვიტან!", "ოქროს მოვიპოვებ!", "ოქროზე წავედი!"], iron: ["რკინას მოვიტან!", "რკინას მოვიპოვებ!", "მადანზე წავედი!"], berry: ["კენკრას დავკრეფ!", "საჭმელს მოვიტან!", "ხილს მოვაგროვებ!"], farm: ["მინდორში წავედი!", "მოსავალს ავიღებ!", "ყანას მივხედავ!"], fish: ["თევზს დავიჭერ!", "ბადეს ჩავუშვებ!", "სათევზაოდ წავედი!"], hunt: ["სანადიროდ წავედი!", "ნადირს გავეკიდები!", "ხორცს მოვიტან!"], bld: ["ახლავე ავაშენებ!", "აბა, ავაშენოთ!", "ჩემზე იყოს!", "მალე მზად იქნება!"], rep: ["შევაკეთებ!", "ახლავე შევაკეთებ!"], mov: ["მივდივარ!", "კარგი, მივდივარ!", "წავედი!", "ახლავე!", "გასაგებია!"], gar: ["შიგნით შევალ!", "სახლში შევდივარ!"], boa: ["გემზე ავდივარ!", "ნავში ჩავჯდები!"] },
+    s: { out: ["მზად ვარ საბრძოლველად!", "იარაღი მზად მაქვს!", "რას მიბრძანებ?", "მეომარი მზადაა!"], mov: ["წინ მივდივართ!", "მივდივართ!", "გასაგებია!", "გავიგე, მივდივართ!"], atk: ["შეტევა!", "დავამარცხებთ!", "ვაშა!", "გავიმარჯვებთ!", "თავს დავესხათ!"], boa: ["გემზე ავდივართ!"] },
+    h: { out: ["მე აქა ვარ! წავიდეთ!", "მეომრებო, ჩემთან!"], mov: ["მომყევით!", "წავედით, მეომრებო!"], atk: ["გამარჯვებამდე!", "ერთად, მტრისკენ!"] },
+    p: { out: ["მშვიდობა თქვენ!"], mov: ["კურთხევით!", "მშვიდობით!"] },
+  },
+  VGAP: 1500, vT: -1e9, vPri: 0, vMode: 'ka', ttsBad: 0, ttsU: null, ttsV: null, ttsList: null, vNode: null, picks: {}, armT: -1e9,
+  KADIR: 'voice/ka/', KAV: 1, kaBuf: {}, kaState: 0, kaOk: 0, kaFail: 0, // kaState: 0 not asked, 1 loading, 2 loaded, 3 files can't be used here (the made-up tongue speaks instead)
   now() { return typeof performance !== 'undefined' ? performance.now() : Date.now(); },
   // who is speaking: w worker, r robot worker, s soldier, h hero, p priest, x spy (silent), n ship, m machine
   klass(u) {
@@ -2190,27 +2426,66 @@ const SND = {
     if (ro === 'spy') return 'x';
     return 's';
   },
-  // a voice of its own for every unit, the same each time it speaks
+  // a voice of its own for every unit, the same each time it speaks (pr: playback rate of the Georgian files, fem: the second worker voice)
   speaker(u, k) {
     let h = ((u && u.id || 0) * 2654435761) >>> 0; const r = () => { h = (h * 1103515245 + 12345) >>> 0; return (h >>> 8) / 16777216; };
     r();
-    if (k === 'h') return { f0: 80 + r() * 10, fs: 0.92, rate: 0.85, tp: 0.45, tr: 0.85, br: 0.03, gain: 1.6 };
-    if (k === 's') return { f0: 95 + r() * 35, fs: 0.96 + r() * 0.08, rate: 1.1, tp: 0.6 + r() * 0.3, tr: 1.15 + r() * 0.1, br: 0.04, gain: 1.15 };
-    if (k === 'p') return { f0: 115 + r() * 20, fs: 1.0, rate: 0.85, tp: 0.8, tr: 0.85, br: 0.08 };
-    if (k === 'r') return { f0: 120, fs: 1.05, rate: 1.15, tp: 1, tr: 1.2, br: 0, robot: 1 };
+    if (k === 'h') return { f0: 80 + r() * 10, fs: 0.92, rate: 0.85, tp: 0.45, tr: 0.85, br: 0.03, gain: 1.6, pr: 0.96 + r() * 0.04, kg: 1.1 };
+    if (k === 's') return { f0: 95 + r() * 35, fs: 0.96 + r() * 0.08, rate: 1.1, tp: 0.6 + r() * 0.3, tr: 1.15 + r() * 0.1, br: 0.04, gain: 1.15, pr: 0.94 + r() * 0.1 };
+    if (k === 'p') return { f0: 115 + r() * 20, fs: 1.0, rate: 0.85, tp: 0.8, tr: 0.85, br: 0.08, pr: 0.97 + r() * 0.05 };
+    if (k === 'r') return { f0: 120, fs: 1.05, rate: 1.15, tp: 1, tr: 1.2, br: 0, robot: 1, pr: 1 };
     const hi = r() < 0.4; // some higher, some lower voices
-    return hi ? { f0: 175 + r() * 60, fs: 1.12 + r() * 0.08, rate: 1 + r() * 0.2, tp: 1.25 + r() * 0.35, tr: 1.0 + r() * 0.25, br: 0.05 + r() * 0.05 }
-      : { f0: 105 + r() * 40, fs: 1.0 + r() * 0.07, rate: 0.95 + r() * 0.2, tp: 0.75 + r() * 0.3, tr: 0.95 + r() * 0.25, br: 0.03 + r() * 0.04 };
+    return hi ? { f0: 175 + r() * 60, fs: 1.12 + r() * 0.08, rate: 1 + r() * 0.2, tp: 1.25 + r() * 0.35, tr: 1.0 + r() * 0.25, br: 0.05 + r() * 0.05, fem: 1, pr: 0.95 + r() * 0.12 }
+      : { f0: 105 + r() * 40, fs: 1.0 + r() * 0.07, rate: 0.95 + r() * 0.2, tp: 0.75 + r() * 0.3, tr: 0.95 + r() * 0.25, br: 0.03 + r() * 0.04, pr: 0.93 + r() * 0.13 };
   },
-  pick(key, list) { let i = Math.floor(Math.random() * list.length); if (list.length > 1 && i === this.picks[key]) i = (i + 1) % list.length; this.picks[key] = i; return list[i]; },
+  pickI(key, n) { let i = Math.floor(Math.random() * n); if (n > 1 && i === this.picks[key]) i = (i + 1) % n; this.picks[key] = i; return i; },
+  pick(key, list) { return list[this.pickI(key, list.length)]; },
+  // the made-up words for a situation
   phrase(sit, k, res) {
     const L = this.LANG;
+    if (sit === 'rep') sit = 'bld'; else if (sit === 'gar' || sit === 'boa') sit = 'mov';
+    if (res === 'berry' || res === 'farm') res = 'food';
     if (k === 'p') return this.pick('p', L.pri);
     if (sit === 'out') return k === 'h' ? this.pick('ho', L.hOut) : k === 's' ? this.pick('ao', L.aOut) : this.pick('o', L.out);
     if (sit === 'gat') { if (res && L.res[res] && Math.random() < 0.75) return this.pick('g', L.gat) + ' ' + L.res[res] + '!'; return this.pick('gx', L.gatX); }
     if (sit === 'bld') return this.pick('b', L.bld);
     if (sit === 'atk') return k === 'h' ? this.pick('ha', L.hAtk) : this.pick('aa', L.aAtk);
     return k === 'h' ? this.pick('hm', L.hMov) : k === 's' ? this.pick('am', L.aMov) : this.pick('m', L.mov);
+  },
+  // the Georgian file for a situation: its name, e.g. wm_wood1
+  kaLine(sit, k, res, sp) {
+    const g = k === 'w' || k === 'r' ? 'w' : k, L = this.KA[g]; if (!L) return null;
+    let s = sit;
+    if (g === 'w') { if (sit === 'gat') s = res && L[res] && Math.random() < 0.75 ? res : 'gat'; else if (sit === 'atk') s = 'mov'; }
+    else if (!L[s] || sit === 'gat' || sit === 'bld' || sit === 'rep' || sit === 'gar') s = 'mov';
+    if (!L[s]) s = 'out';
+    const set = g === 'w' ? (sp && sp.fem ? 'wf' : 'wm') : g;
+    return set + '_' + s + this.pickI('k' + set + s, L[s].length);
+  },
+  // all Georgian files, the commonest first; loaded once, after the first tap, four at a time
+  kaNames() {
+    const out = [], sets = { w: ['wm', 'wf'], s: ['s'], h: ['h'], p: ['p'] }, first = ['out', 'gat', 'mov', 'bld', 'atk', 'wood', 'stone', 'gold'];
+    for (const g in sets) for (const sit in this.KA[g]) this.KA[g][sit].forEach((_, i) => sets[g].forEach(st => out.push(st + '_' + sit + i)));
+    const rank = n => { const r = first.indexOf(n.split('_')[1].replace(/\d+$/, '')); return r < 0 ? 99 : r; };
+    return out.sort((a, b) => rank(a) - rank(b));
+  },
+  kaLoad() {
+    if (this.kaState || !this.ctx || typeof fetch === 'undefined') return;
+    this.kaState = 1;
+    const names = this.kaNames(); let i = 0;
+    const next = () => {
+      if (i >= names.length || this.kaState === 3) return;
+      const n = names[i++];
+      fetch(this.KADIR + n + '.ogg?v=' + this.KAV).then(r => { if (!r.ok) throw new Error('http ' + r.status); return r.arrayBuffer(); })
+        .then(b => new Promise((ok, no) => { const p = this.ctx.decodeAudioData(b, ok, no); if (p && p.then) p.then(ok, no); }))
+        .then(buf => { this.kaBuf[n] = buf; this.kaOk++; }, () => { this.kaFail++; })
+        .then(() => {
+          if (this.kaFail >= 6 && !this.kaOk) this.kaState = 3; // nothing loads or plays here: keep the made-up tongue
+          else if (this.kaOk + this.kaFail >= names.length) this.kaState = 2;
+          next();
+        });
+    };
+    for (let k = 0; k < 4; k++) next();
   },
   // an order the local player just gave: the first unit answers in its own voice; true if something was heard
   ack(c) {
@@ -2219,55 +2494,96 @@ const SND = {
       const us = c.u.map(id => G.m.get(id)).filter(e => e && e.k === 1 && e.o === R.pid); if (!us.length) return false;
       const a = c.a;
       let sit = null, res = null;
-      if (a === 'ga') { const r = G.res && G.res[c.r]; res = r && RT[r.t] ? (RT[r.t].water ? 'fish' : RT[r.t].r) : null; sit = 'gat'; }
-      else if (a === 'gf') { sit = 'gat'; res = 'food'; }
+      if (a === 'ga') { const r = G.res && G.res[c.r], d = r && RT[r.t]; res = d ? (d.water ? 'fish' : r.t === 'berry' ? 'berry' : r.t === 'meat' ? 'hunt' : d.r) : null; sit = 'gat'; }
+      else if (a === 'gf') { sit = 'gat'; res = 'farm'; }
       else if (a === 'hunt') { sit = 'gat'; res = 'hunt'; }
       else if (a === 'wk') sit = 'gat';
-      else if (a === 'bd' || a === 'bw' || a === 'hb') sit = 'bld';
+      else if (a === 'bd' || a === 'bw') sit = 'bld';
+      else if (a === 'hb') { const b = G.m.get(c.b); sit = b && b.done ? 'rep' : 'bld'; }
       else if (a === 'at' || a === 'cl') sit = 'atk';
-      else if (a === 'mv' || a === 'gar' || a === 'bo' || a === 'hl' || a === 'ex') sit = 'mov';
+      else if (a === 'gar') sit = 'gar';
+      else if (a === 'bo') sit = 'boa';
+      else if (a === 'mv' || a === 'hl' || a === 'ex') sit = 'mov';
       if (!sit) return false;
-      // gathering and building are worker words: the first worker answers; otherwise the hero if there is one
-      let u = sit === 'gat' || sit === 'bld' ? us.find(e => { const k = this.klass(e); return k === 'w' || k === 'r'; }) : null;
+      // gathering, building and settling are worker words: the first worker answers; otherwise the hero if there is one
+      const wSit = sit === 'gat' || sit === 'bld' || sit === 'rep' || sit === 'gar';
+      let u = wSit ? us.find(e => { const k = this.klass(e); return k === 'w' || k === 'r'; }) : null;
       if (!u) u = us.find(e => this.klass(e) === 'h') || us.find(e => this.klass(e) !== 'x') || us[0];
       const k = this.klass(u);
       if (k === 'x') return false; // spies keep quiet
       if (k === 'n' || k === 'm') {
         if (this.now() - this.armT < 2500) return false; this.armT = this.now();
         const e = UT[u.t].e;
+        // a fishing boat's crew answers in Georgian when the files are here
+        if (k === 'n' && UT[u.t].role === 'fsh' && sit === 'gat' && this.vMode === 'ka' && this.kaState !== 3) { const sp = this.speaker(u, 'w'); if (this.say('-', sp, 2, u.x, u.y, this.kaLine('gat', 'w', 'fish', sp))) return true; }
         this.play(k === 'n' ? (UT[u.t].role === 'fsh' && sit === 'gat' ? 'ship' : e >= 4 ? 'motor' : 'ship') : e >= 4 ? 'motor' : 'creak', u.x, u.y);
         return true;
       }
+      const sp = this.speaker(u, k);
       if (k === 's' || k === 'h' || k === 'p') { // soldiers speak more sparsely
         if (this.now() - this.armT < 3500) return false;
-        const ok = this.say(this.phrase(sit, k, res), this.speaker(u, k), 2, u.x, u.y); if (ok) this.armT = this.now(); return ok;
+        const ok = this.say(this.phrase(sit, k, res), sp, 2, u.x, u.y, this.kaLine(sit, k, res, sp)); if (ok) this.armT = this.now(); return ok;
       }
-      return this.say(this.phrase(sit, k, res), this.speaker(u, k), 2, u.x, u.y);
+      return this.say(this.phrase(sit, k, res), sp, 2, u.x, u.y, this.kaLine(sit, k, res, sp));
     } catch (e) { return false; }
   },
   // a unit of the local player is ready
   trained(u) {
     try {
       const k = this.klass(u);
-      if (k === 'w' || k === 'r' || k === 'h' || k === 's' || k === 'p') { this.say(this.phrase('out', k), this.speaker(u, k), 1, u.x, u.y); return; } // no beep when the voice must wait
+      if (k === 'w' || k === 'r' || k === 'h' || k === 's' || k === 'p') { const sp = this.speaker(u, k); this.say(this.phrase('out', k), sp, 1, u.x, u.y, this.kaLine('out', k, null, sp)); return; } // no beep when the voice must wait
       if (k === 'n') { this.play(UT[u.t].e >= 3 ? 'steamer' : 'shipout', u.x, u.y); return; }
       if (k === 'm' && UT[u.t].e >= 4) { this.play('motor', u.x, u.y); return; }
       this.play('trained', u.x, u.y);
     } catch (e) { }
   },
   // speak one phrase: one at a time, at most one every 1.5 s; an order may cut a "ready" phrase short
-  say(text, sp, pri, x, y) {
+  // text: the made-up words; ka: the Georgian file's name. force: also in the menu (the sample when the choice is changed)
+  say(text, sp, pri, x, y, ka, force) {
     if (!this.on || !(this.vol > 0) || !text || this.vMode === 'off') return false;
-    if (typeof MODE !== 'undefined' && MODE === 'demo') return false;
+    if (!force && typeof MODE !== 'undefined' && MODE === 'demo') return false;
     const now = this.now(), since = now - this.vT;
     if (since < this.VGAP && !(pri > this.vPri && since > 300)) return false;
     let pan = 0; try { pan = this.place(x, y).p; } catch (e) { }
-    const robot = sp.robot;
     let ok = false;
-    if (!robot && this.vMode !== 'babble' && this.ttsVoice()) ok = this.speakTTS(text, sp, pan);
-    if (!ok) { this.hush(); ok = this.babble(text, sp, pan) > 0; }
+    if (this.vMode === 'ka' && this.kaState !== 3) {
+      const b = ka && this.kaBuf[ka];
+      if (!b) { this.kaLoad(); return false; } // not here yet: the order's tick sounds instead
+      this.hush(); ok = this.playKA(b, sp, pan) > 0;
+    } else {
+      const robot = sp.robot;
+      if (!robot && this.vMode !== 'babble' && this.ttsVoice()) ok = this.speakTTS(text, sp, pan);
+      if (!ok) { this.hush(); ok = this.babble(text, sp, pan) > 0; }
+    }
     if (ok) { this.vT = now; this.vPri = pri; }
     return ok;
+  },
+  // a Georgian file: each unit at its own speed and pitch, placed left or right like the other sounds; a machine's voice for robots
+  playKA(buf, sp, pan) {
+    const c = this.ctx; if (!c || c.state !== 'running' || !this.on) return 0;
+    try {
+      const pr = sp.pr || 1, s = c.createBufferSource(); s.buffer = buf; s.playbackRate.value = pr;
+      const g = c.createGain(); g.gain.value = 1.1 * (sp.kg || 1);
+      g.connect(this.out(1, clamp(pan || 0, -0.6, 0.6)));
+      const src = [s], t = c.currentTime + 0.01, d = buf.duration / pr;
+      if (sp.robot) {
+        const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 0.6;
+        const am = c.createGain(); am.gain.value = 0.6; const o = c.createOscillator(); o.type = 'square'; o.frequency.value = 55;
+        const og = c.createGain(); og.gain.value = 0.4; o.connect(og); og.connect(am.gain);
+        s.connect(bp); bp.connect(am); am.connect(g); o.start(t); o.stop(t + d + 0.05); src.push(o);
+      } else s.connect(g);
+      s.start(t);
+      this.vNode = { g, src };
+      return d;
+    } catch (e) { return 0; }
+  },
+  // a sample line when the voice choice is changed in the menu
+  preview() {
+    if (this.vMode === 'off') return;
+    const sp = { f0: 120, fs: 1.03, rate: 1, tp: 0.9, tr: 1.05, br: 0.04, pr: 1 };
+    const go = () => { this.vT = -1e9; this.say(this.pick('o', this.LANG.out), sp, 3, null, null, 'wm_out0', true); };
+    let n = 0; const wait = () => { if (this.vMode !== 'ka' || this.kaBuf.wm_out0 || this.kaState === 3 || this.kaState === 2) go(); else if (++n < 40) setTimeout(wait, 150); };
+    wait();
   },
   hush() {
     try { if (this.ttsU && typeof speechSynthesis !== 'undefined') { this.ttsU = null; speechSynthesis.cancel(); } } catch (e) { }
@@ -2427,6 +2743,7 @@ const SND = {
     } catch (e) { return 0; }
   },
   FG: [1.1, 1.1, 0.7], // loudness of the three resonances
-  setVoiceMode(m) { this.vMode = m; this.ttsBad = 0; this.ttsList = null; this.hush(); try { localStorage.setItem('imp-voice', m); } catch (e) { } },
+  // ka Georgian, auto the made-up tongue (phone voice, else the sound-wave voice), babble the sound-wave voice only, off; kept on the phone
+  setVoiceMode(m) { this.vMode = m; this.ttsBad = 0; this.ttsList = null; this.hush(); try { localStorage.setItem('imp-vlang', m); } catch (e) { } if (m === 'ka') this.kaLoad(); },
 };
-try { const m = localStorage.getItem('imp-voice'); if (m === 'babble' || m === 'off' || m === 'auto') SND.vMode = m; } catch (e) { }
+try { const m = localStorage.getItem('imp-vlang'); if (m === 'ka' || m === 'auto' || m === 'babble' || m === 'off') SND.vMode = m; } catch (e) { }

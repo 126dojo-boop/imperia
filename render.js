@@ -268,6 +268,66 @@ const R = {
     return this.visible(e.x, e.y);
   },
 
+  // ---------- walls and gates ----------
+  // who stands on each tile (rebuilt every frame from the entity list): a wall piece joins the neighbouring pieces of the
+  // same owner, and a piece someone stands just behind (where it hides them from the camera) is drawn see-through
+  wallScan() {
+    const n = N * N;
+    if (!this.wm || this.wm.length !== n) { this.wm = new Array(n).fill(null); this.wmL = []; this.ug = new Uint8Array(n); this.ugL = []; }
+    for (const i of this.wmL) this.wm[i] = null; this.wmL.length = 0;
+    for (const i of this.ugL) this.ug[i] = 0; this.ugL.length = 0;
+    let any = false;
+    for (const e of G.ents) if (e.k === 2 && (e.t === 'wall' || e.t === 'gate') && e.x >= 0 && e.y >= 0 && e.x < N && e.y < N) { const i = e.y * N + e.x; this.wm[i] = e; this.wmL.push(i); any = true; }
+    this.wmAny = any;
+    if (any) for (const e of G.ents) {
+      if (e.k !== 1) continue; const d = UT[e.t]; if (!d || d.air || d.naval || !this.entVisible(e)) continue;
+      const tx = Math.floor(e.x), ty = Math.floor(e.y); if (tx < 0 || ty < 0 || tx >= N || ty >= N) continue;
+      const i = ty * N + tx; if (!this.ug[i]) { this.ug[i] = 1; this.ugL.push(i); }
+    }
+  },
+  wallAt(x, y, o) { if (!this.wm || x < 0 || y < 0 || x >= N || y >= N) return null; const e = this.wm[y * N + x]; return e && e.o === o ? e : null; },
+  // neighbours joined: 1 east (+x), 2 west, 4 south (+y), 8 north
+  wallMask(e) { const o = e.o; return (this.wallAt(e.x + 1, e.y, o) ? 1 : 0) | (this.wallAt(e.x - 1, e.y, o) ? 2 : 0) | (this.wallAt(e.x, e.y + 1, o) ? 4 : 0) | (this.wallAt(e.x, e.y - 1, o) ? 8 : 0); },
+  // the camera looks from +x+y: someone on the tiles just behind a piece is hidden by it
+  wallHides(e) {
+    const U = this.ug; if (!U) return false;
+    const t = (i, j) => i >= 0 && j >= 0 && i < N && j < N && U[j * N + i] === 1;
+    const x = e.x, y = e.y; return t(x - 1, y) || t(x, y - 1) || t(x - 1, y - 1);
+  },
+  // a gate piece is see-through for someone hidden just behind it, but not for someone in its own way through while it stands open
+  gateHides(e, gi, k) {
+    const U = this.ug; if (!U) return false;
+    const t = (i, j) => i >= 0 && j >= 0 && i < N && j < N && U[j * N + i] === 1, x = e.x, y = e.y;
+    return (gi.ax ? t(x - 1, y) : t(x, y - 1)) || t(x - 1, y - 1) || (k < 0.5 && (gi.ax ? t(x, y - 1) : t(x - 1, y)));
+  },
+  // a gate piece: which way its wall runs, and whether it is the first or last piece of the gate (those carry the towers)
+  gateInfo(e) {
+    const at = (dx, dy) => this.wallAt(e.x + dx, e.y + dy, e.o), gt = (dx, dy) => { const g = at(dx, dy); return !!g && g.t === 'gate'; };
+    const ax = gt(1, 0) || gt(-1, 0) || (!(gt(0, 1) || gt(0, -1)) && (!!at(1, 0) || !!at(-1, 0) || !(at(0, 1) || at(0, -1))));
+    return { ax, endA: ax ? !gt(-1, 0) : !gt(0, -1), endB: ax ? !gt(1, 0) : !gt(0, 1) };
+  },
+  // how far the gate's two leaves stand open (0 shut, 1 open): they open while the owner's or an ally's people or machines
+  // come near and close after them; a locked gate stays shut, but never on someone standing in the gateway
+  gateK(e) {
+    const m = this.gk || (this.gk = new Map()); let s = m.get(e.id);
+    if (!s) { if (m.size > 400) m.clear(); s = { k: 0, t: -1 }; m.set(e.id, s); }
+    if (s.t === this.time) return s.k;
+    s.t = this.time;
+    const cx = e.x + 0.5, cy = e.y + 0.5, locked = !!(e.lk || e.lkN);
+    let near = 0;
+    if (e.done && e.hp > 0) for (const u of G.ents) {
+      if (u.k !== 1) continue; const d = UT[u.t]; if (!d || d.air || d.naval) continue;
+      const dx = Math.abs(u.x - cx), dy = Math.abs(u.y - cy);
+      if (dx > 2.6 || dy > 2.6) continue;
+      if (dx < 0.75 && dy < 0.75) { near = 2; break; } // in the gateway itself
+      if (locked || (u.o !== e.o && !allied(u.o, e.o))) continue;
+      near = Math.max(near, dx < 1.4 && dy < 1.4 ? 2 : 1);
+    }
+    const dt = Math.min(Number.isFinite(this.dt) ? this.dt : 0.016, 0.1);
+    s.k = clamp(s.k + (near ? (near === 2 ? 6 : 3) : -1.8) * dt, 0, 1);
+    return s.k;
+  },
+
   // ---------- frame ----------
   frame(dt) {
     if (!Number.isFinite(dt) || dt < 0) dt = 0;
@@ -282,6 +342,7 @@ const R = {
       if (!this.W || !this.H) return;
     }
     this.time += dt;
+    this.wallScan();
     this.fogT -= dt; if (this.fogT <= 0) { this.fogT = 0.25; this.updateFog(); }
     const c = this.ctx, z = this.cam.z, dpr = this.dpr;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -330,7 +391,9 @@ const R = {
           }
         }
       }
-      list.push({ d: cx + cy, e, ix, iy });
+      // a gate is drawn in two layers: its back half (left jamb, left leaf) under whoever walks through, the arch over them
+      if (e.t === 'gate' && !this.use3d) { list.push({ d: cx + cy - 0.6, e, ix, iy, gp: 1 }); list.push({ d: cx + cy + 0.25, e, ix, iy, gp: 2 }); }
+      else list.push({ d: cx + cy, e, ix, iy });
     }
     for (const p of FX.list) if (p.k === 'rubble' || p.k === 'corpse') { const [ix, iy] = this.iso(p.x, p.y); if (inView(ix, iy, 60)) this.drawFx(c, p, ix, iy); }
     this.drawSelection(c);
@@ -357,7 +420,7 @@ const R = {
     for (const o of list) {
       if (o.a) { this.drawAnimal(c, o.a, o.ix, o.iy); continue; }
       if (this.use3d && (o.r || o.p)) continue; // drawn by the 3D view
-      if (o.e) this.drawEnt(c, o.e, o.ix, o.iy, this.use3d); // in 3D only the sounds, sparks, smoke and badges
+      if (o.e) this.drawEnt(c, o.e, o.ix, o.iy, this.use3d, o.gp); // in 3D only the sounds, sparks, smoke and badges
       else if (o.r) this.drawRes(c, o.r, o.ix, o.iy);
       else if (o.p) this.drawProj(c, o.p, o.ix, o.iy, o.t);
       else this.drawFx(c, o.fx, o.ix, o.iy);
@@ -397,7 +460,7 @@ const R = {
       c.restore();
     }
     // health bars on top
-    for (const o of list) if (o.e) this.drawBars(c, o.e, o.ix, o.iy);
+    for (const o of list) if (o.e && o.gp !== 1) this.drawBars(c, o.e, o.ix, o.iy);
     // placement ghost
     if (UI.place) this.drawGhost(c);
     // markers
@@ -459,11 +522,12 @@ const R = {
       for (const [p1, p2] of [r1, r2]) { L(c, p1[0], p1[1] - z - 6, p2[0], p2[1] - z - 6, rail, 1.6); for (const p of [p1, p2]) L(c, p[0], p[1] - z, p[0], p[1] - z - 6, rail, 1.4); }
     }
   },
-  drawEnt(c, e, ix, iy, no2d) {
+  drawEnt(c, e, ix, iy, no2d, gp) {
     const ci = G.players[e.o] ? G.players[e.o].col : 0;
     if (e.k === 2) {
       const ep = G.players[e.o] ? G.players[e.o].e : 0;
-      if (!no2d) { const s = bldSprite(e.t, ep, ci, !e.done, e.t === 'tower' ? (e.lv || 0) : 0); c.drawImage(s.c, ix - s.ax, iy - s.ay, s.w, s.h); }
+      if (!no2d && (e.t === 'wall' || e.t === 'gate')) { if (this.drawWall(c, e, ix, iy, ep, ci, gp)) return; }
+      else if (!no2d) { const s = bldSprite(e.t, ep, ci, !e.done, e.t === 'tower' ? (e.lv || 0) : 0); c.drawImage(s.c, ix - s.ax, iy - s.ay, s.w, s.h); }
       if (e.t === 'farm' && e.done && e.o === this.pid && !farmers(e)) {
         const by = iy - 14 + Math.sin(this.time * 4) * 2;
         c.fillStyle = 'rgba(240,180,30,0.95)'; c.beginPath(); c.arc(ix, by, 6.5, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#5a3a00'; c.lineWidth = 1; c.stroke();
@@ -522,6 +586,21 @@ const R = {
     }
   },
   // a deer or a wolf seen from the side, legs moving while it runs; a hunted deer lies on the ground
+  // a wall piece joined to its neighbours, or one layer of a gate (gp 1 the back, 2 the front); returns true when nothing more is drawn
+  drawWall(c, e, ix, iy, ep, ci, gp) {
+    const dmg = e.done && e.hp < maxHp(e) * 0.45 ? 1 : 0;
+    if (e.t === 'wall') { if (e.done && this.wallHides(e)) c.globalAlpha = 0.45; const s = wallSprite(ep, this.wallMask(e), dmg, !e.done); c.drawImage(s.c, ix - s.ax, iy - s.ay, s.w, s.h); c.globalAlpha = 1; return false; }
+    const gi = this.gateInfo(e), k = this.gateK(e), lk = !!(e.lk || e.lkN);
+    if (e.done && this.gateHides(e, gi, k)) c.globalAlpha = 0.45;
+    c.save(); c.translate(ix, iy);
+    if (gp === 1) { const s = gateSprite(1, ep, ci, gi.ax, gi.endA, gi.endB, dmg, !e.done); c.drawImage(s.c, -s.ax, -s.ay, s.w, s.h); if (e.done) gateLeaf2d(c, ep, gi.ax, 1, k); }
+    else {
+      if (e.done) { gateLeaf2d(c, ep, gi.ax, -1, k); if (lk && k < 0.05) gateBar2d(c, ep, gi.ax); }
+      const s = gateSprite(2, ep, ci, gi.ax, gi.endA, gi.endB, dmg, !e.done); c.drawImage(s.c, -s.ax, -s.ay, s.w, s.h);
+    }
+    c.restore(); c.globalAlpha = 1;
+    return gp === 1;
+  },
   drawAnimal(c, a, ix, iy) {
     const deer = a.t === 'deer', dead = a.st === 'dead', dir = Math.cos(a.f) - Math.sin(a.f) >= 0 ? 1 : -1;
     const body = deer ? '#8a5a32' : '#6d6a66', belly = deer ? '#d9b98c' : '#a9a39a', L = deer ? 9 : 7, H = deer ? 7 : 5;
@@ -630,7 +709,7 @@ const R = {
     const sel = UI.selSet.has(e.id);
     const mh = maxHp(e);
     if (!sel && e.hp >= mh && (e.k === 1 || e.done)) return;
-    const w = e.k === 2 ? 34 + e.s * 6 : 20, y = e.k === 2 ? iy - (e.t === 'tower' ? 92 : 30 + e.s * 22) : iy - (UT[e.t].air ? 86 : UT[e.t].big ? 50 : 42);
+    const w = e.k === 2 ? 34 + e.s * 6 : 20, y = e.k === 2 ? iy - (e.t === 'tower' ? 92 : e.t === 'wall' ? 70 : e.t === 'gate' ? 108 : 30 + e.s * 22) : iy - (UT[e.t].air ? 86 : UT[e.t].big ? 50 : 42);
     c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(ix - w / 2 - 1, y - 1, w + 2, 4.5);
     const f = clamp(e.hp / mh, 0, 1);
     c.fillStyle = f > 0.6 ? '#5ad04a' : f > 0.3 ? '#e8c03a' : '#e0452c'; c.fillRect(ix - w / 2, y, w * f, 2.5);
@@ -722,17 +801,18 @@ const R = {
       if (d < tol + (big ? 8 : 4) && d < bd) { bd = d; best = e; }
     }
     if (best && !nu) return { e: best };
-    for (const h of [0, 12, 24, 40]) {
+    for (const h of [0, 12, 24, 40, 64]) { // walls and gates stand tall: a tap on their upper part picks them too
       const [x, y] = this.isoToWorld(ix, iy + h);
       for (const e of G.ents) {
         if (e.k !== 2 || !this.entVisible(e)) continue;
         if (e.t === 'farm' && h > 12) continue;
-        if (e.t !== 'tower' && h > 24) continue;
+        if (e.t !== 'tower' && e.t !== 'wall' && e.t !== 'gate' && h > 24) continue;
+        if (e.t !== 'gate' && h > 40) continue;
         if (x >= e.x - 0.1 && x < e.x + (e.bw || e.s) + 0.1 && y >= e.y - 0.1 && y < e.y + (e.bh || e.s) + 0.1) return { e };
         if (e.t === 'farm' && h === 0 && e.done && inPlot(e, x, y) >= 0) return { e };
       }
       const tx = Math.floor(x), ty = Math.floor(y);
-      if (tx >= 0 && ty >= 0 && tx < N && ty < N) {
+      if (h <= 40 && tx >= 0 && ty >= 0 && tx < N && ty < N) {
         const ri = G.resAt[ty * N + tx];
         if (ri >= 0 && G.res[ri].a > 0 && this.seenAt(tx, ty) && (h <= 12 || G.res[ri].t === 'tree')) return { r: G.res[ri] };
       }
