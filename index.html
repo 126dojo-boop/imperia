@@ -117,12 +117,13 @@ input:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:
 @media (prefers-reduced-motion:reduce){.toast{transition:none}}
 #lobbyWarn{background:rgba(220,70,50,.18);border:1px solid rgba(230,90,70,.6);border-radius:10px;padding:8px 10px;margin:6px 0;text-align:left}#mpNo p{margin:6px 0;text-align:left}
 #netBanner{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:60;background:rgba(30,20,12,.92);color:#f3e6c4;border:1px solid #c9a24a;border-radius:10px;padding:8px 12px;font-size:14px;max-width:92vw;text-align:center}
+#giftBox{margin:6px 0 10px}#giftBtns{display:grid;grid-template-columns:repeat(5,auto);gap:6px;justify-content:center}#giftBtns button{font-size:13px;padding:6px 8px}
 </style>
 <script>
-(function(){window.IMP_VER='a0e2a9d4';var E=window.__bootErr=[];
+(function(){window.IMP_VER='03081188';var E=window.__bootErr=[];
 addEventListener('error',function(e){var t=e.target;if(t&&t.src&&t!==window)E.push('ფაილი ვერ ჩაიტვირთა: '+String(t.src).split('/').pop());else E.push((e.message||'error')+' '+String(e.filename||'').split('/').pop()+':'+(e.lineno||''));if(!window.__booted)setTimeout(show,300);},true);
 function show(){if(window.__booted||document.getElementById('bootFail'))return;var d=document.createElement('div');d.id='bootFail';d.style.cssText='position:fixed;inset:0;z-index:200;background:#120e08;color:#f3e7cc;font:15px/1.45 system-ui,sans-serif;padding:20px;overflow:auto';
-var txt='imperia a0e2a9d4'+'\n'+navigator.userAgent+'\n'+(E.length?E.join('\n'):'ჩატვირთვა 25 წამზე მეტხანს გაგრძელდა');
+var txt='imperia 03081188'+'\n'+navigator.userAgent+'\n'+(E.length?E.join('\n'):'ჩატვირთვა 25 წამზე მეტხანს გაგრძელდა');
 d.innerHTML='<b>თამაში ვერ ჩაირთო.</b><p>ჯერ „თავიდან ჩატვირთვა“ სცადე. თუ ისევ ასეა, ტექსტი დააკოპირე და გამომიგზავნე.</p><textarea readonly style="width:100%;height:120px;font:12px monospace;background:#000;color:#e9dcc0"></textarea><p><button id="bfR" style="font-size:16px;padding:8px 14px">თავიდან ჩატვირთვა</button> <button id="bfC" style="font-size:16px;padding:8px 14px">კოპირება</button></p>';
 document.body.appendChild(d);var ta=d.querySelector('textarea');ta.value=txt;
 document.getElementById('bfR').onclick=function(){location.reload();};
@@ -178,6 +179,7 @@ setTimeout(show,25000);})();
     <div id="spSetup" class="screen panel" hidden>
       <h2>თამაში კომპიუტერთან</h2>
       <div class="row"><label>მეტოქეები</label><div class="seg" id="spOpp"><button data-v="1" class="on">1</button><button data-v="2">2</button><button data-v="3">3</button></div></div>
+      <div class="row"><label>მოკავშირე</label><div class="seg" id="spAlly"><button data-v="0" class="on">არ მყავს</button><button data-v="1">1 კომპიუტერი</button></div></div>
       <div class="row"><label>საწყისი ეპოქა</label><select id="spE0"></select></div>
       <div class="row"><label>ბოლო ეპოქა</label><select id="spE1"></select></div>
       <div class="row"><label>საწყისი რესურსი</label><select id="spRes"></select></div>
@@ -185,6 +187,9 @@ setTimeout(show,25000);})();
       <div class="row"><label>კოშკების ლიმიტი</label><select id="spTw"></select></div>
       <div class="row"><label>შენი ხალხი</label><select id="spPpl"></select></div>
       <div class="row"><label>რუკა</label><select id="spMap"></select></div>
+      <div class="row"><label>რუკის ზომა</label><select id="spSz"></select></div>
+      <div class="row"><label>სეზონები</label><select id="spSea"></select></div>
+      <div class="row"><label>დღე და ღამე</label><select id="spDn"></select></div>
       <div class="row"><label>სიჩქარე</label><select id="spSpd"></select></div>
       <div class="row"><label>სირთულე</label><div class="seg" id="spDiff"><button data-v="0">მარტივი</button><button data-v="1" class="on">საშუალო</button><button data-v="2">რთული</button></div></div>
       <p class="note">კომპიუტერი იწყებს იმავე რესურსით, რაც შენ, და აგროვებს მხოლოდ მშრომელებით, იმავე წესებით. სირთულე ცვლის მხოლოდ მის გეგმებს.</p>
@@ -218,6 +223,9 @@ setTimeout(show,25000);})();
       <div class="row"><label>მოსახლეობის ლიმიტი</label><select id="lbPop"></select></div>
       <div class="row"><label>კოშკების ლიმიტი</label><select id="lbTw"></select></div>
       <div class="row"><label>რუკა</label><select id="lbMap"></select></div>
+      <div class="row"><label>რუკის ზომა</label><select id="lbSz"></select></div>
+      <div class="row"><label>სეზონები</label><select id="lbSea"></select></div>
+      <div class="row"><label>დღე და ღამე</label><select id="lbDn"></select></div>
       <div class="row"><label>სიჩქარე</label><select id="lbSpd"></select></div>
       <div id="lobbyHost"><button id="lobbyAI" class="mbtn small">კომპიუტერის დამატება</button><button id="lobbyStart" class="mbtn main">თამაშის დაწყება</button></div>
       <p id="lobbyGuest" class="note">ელოდება მასპინძელს, რომ დაიწყოს…</p>
@@ -280,6 +288,7 @@ setTimeout(show,25000);})();
       <h2>პაუზა</h2>
       <p id="pauseNote" class="note">ონლაინ თამაში არ ჩერდება.</p>
       <button id="pResume" class="mbtn main">გაგრძელება</button>
+      <div id="giftBox" hidden><p class="note" id="giftTo"></p><div id="giftBtns"></div></div>
       <button class="mbtn small sndBtn">ხმა: ჩართული</button>
       <button id="pGfx" class="mbtn small">გრაფიკა: 3D</button>
       <button id="pDiag" class="mbtn small">სურათი არ ჩანს?</button>
@@ -298,17 +307,17 @@ setTimeout(show,25000);})();
     <button id="rotOk" class="mbtn small" style="width:200px">ასე გაგრძელება</button>
   </div>
 </div>
-<script defer src="data.js?v=a0e2a9d4"></script>
-<script defer src="sim.js?v=a0e2a9d4"></script>
-<script defer src="ai.js?v=a0e2a9d4"></script>
-<script defer src="sprites.js?v=a0e2a9d4"></script>
-<script defer src="three.min.js?v=a0e2a9d4"></script>
-<script defer src="render3d.js?v=a0e2a9d4"></script>
-<script defer src="render.js?v=a0e2a9d4"></script>
-<script defer src="peerjs.min.js?v=a0e2a9d4"></script>
-<script defer src="mqtt.min.js?v=a0e2a9d4"></script>
-<script defer src="netlink.js?v=a0e2a9d4"></script>
-<script defer src="net.js?v=a0e2a9d4"></script>
-<script defer src="ui.js?v=a0e2a9d4"></script>
+<script defer src="data.js?v=03081188"></script>
+<script defer src="sim.js?v=03081188"></script>
+<script defer src="ai.js?v=03081188"></script>
+<script defer src="sprites.js?v=03081188"></script>
+<script defer src="three.min.js?v=03081188"></script>
+<script defer src="render3d.js?v=03081188"></script>
+<script defer src="render.js?v=03081188"></script>
+<script defer src="peerjs.min.js?v=03081188"></script>
+<script defer src="mqtt.min.js?v=03081188"></script>
+<script defer src="netlink.js?v=03081188"></script>
+<script defer src="net.js?v=03081188"></script>
+<script defer src="ui.js?v=03081188"></script>
 </body>
 </html>

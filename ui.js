@@ -70,13 +70,15 @@ const UI = {
     if (pi === R.pid) { this.gameOver(false); return; }
     this.toast(p.name + ' დამარცხდა');
     if (MODE === 'host') NET.emit('over', statsPack());
-    if (G.players.every((q, i) => i === R.pid || !q.alive)) this.gameOver(true);
+    if (G.players.every((q, i) => i === R.pid || !q.alive || allied(i, R.pid))) this.gameOver(true);
   },
   onGarFull(b) { if (MODE !== 'demo' && b.o === R.pid) this.toast('ყველა ვერ გამოვიდა: სახლი გჭირდება. შიგნით დარჩა ' + b.gar.length); },
   onTech(pi, k) { if (MODE !== 'demo' && pi === R.pid) { this.toast('კვლევა დასრულდა: ' + TECH[k].n + ' ' + G.players[pi].tech[k], 'big'); this.sig = ''; } },
   onBuilt(b, up) { if (MODE !== 'demo' && b.o === R.pid) { this.toast(up ? 'კოშკი განვითარდა: ' + TOWER_UP[b.lv].n : BT[b.t].n + ' აშენდა'); this.sig = ''; } },
   onUpgrade(b) { if (MODE !== 'demo' && b.o === R.pid) { this.toast('საწყობი ქალაქის ცენტრად იქცა!', 'big'); SND.play('epoch'); this.sig = ''; } },
   onConvert(t, o) { if (MODE === 'demo') return; if (o === R.pid) this.toast('მტრის ერთეული შენკენ გადმოვიდა'); else if (t.o !== R.pid && this.selSet.has(t.id)) this.setSel(this.sel.filter(i => i !== t.id)); this.sig = ''; },
+  onGift(from, to, r, n) { if (MODE !== 'demo' && to === R.pid && G.players[from]) this.toast(G.players[from].name + '-მა გამოგიგზავნა ' + n + ' ' + RESN[r], 'big'); },
+  onIce(on) { if (MODE !== 'demo') this.toast(on ? 'მდინარე გაიყინა: ჯარი ყინულზე გადავა' : 'ყინული დადნა', on ? 'big' : undefined); },
   onWonderStart(o) {
     if (MODE === 'demo' || !G || !G.players[o]) return;
     if (o === R.pid) this.toast('საოცრების შენება დაიწყო. მეტოქეებს ეს ეცნობათ');
@@ -107,7 +109,7 @@ const UI = {
     if (this.over) { if (typeof STATS !== 'undefined') STATS.show(d); return; }
     const me = G.players[R.pid];
     if (me && !me.alive) { this.gameOver(false); return; }
-    if (G.players.every((q, i) => i === R.pid || !q.alive)) { this.gameOver(true); return; }
+    if (G.players.every((q, i) => i === R.pid || !q.alive || allied(i, R.pid))) { this.gameOver(true); return; }
     // the host lost while others still play: its page ran the game, so the game ends here too
     this.over = true; this.showScreen('over'); SND.play('victory');
     $('overTitle').textContent = 'თამაში დასრულდა'; $('overText').textContent = 'მასპინძელი დამარცხდა, ამიტომ თამაში აქ მთავრდება.';
@@ -123,11 +125,22 @@ const UI = {
     $('overText').textContent = win ? 'შენმა იმპერიამ ყველა მეტოქე დაამარცხა.' : 'შენი ქალაქის ცენტრი დაეცა.';
     if (MODE === 'guest') { if (NET.stats) STATS.show(NET.stats); else $('overStats').innerHTML = '<p class="note">სტატისტიკა მასპინძლისგან მოდის…</p>'; }
     else STATS.show(statsPack());
-    if (MODE === 'host') {
-      // send the results now and again for a minute, so a phone that missed one message still gets them
-      const send = () => { const d = statsPack(); d.fin = 1; NET.emit('over', d); };
-      send(); clearInterval(NET.overT); let n = 0; NET.overT = setInterval(() => { if (MODE !== 'host' || ++n > 30) { clearInterval(NET.overT); return; } send(); }, 2000);
-    }
+    if (MODE === 'host') { if (gameDecided()) this.sendFin(); else NET.pendFin = true; } // the host's page runs the game: it goes on while its allies still fight
+  },
+  // send the results now and again for a minute, so a phone that missed one message still gets them
+  // sending resources to an ally, from the pause menu
+  giftBox() {
+    const box = $('giftBox'); if (!box) return;
+    const allies = G ? G.players.map((q, i) => i).filter(i => i !== R.pid && G.players[i].alive && allied(i, R.pid)) : [];
+    if (MODE === 'demo' || !allies.length || !G.players[R.pid] || !G.players[R.pid].alive) { box.hidden = true; return; }
+    const to = allies[0], p = G.players[R.pid];
+    $('giftTo').textContent = 'მოკავშირეს (' + G.players[to].name + ') გაუგზავნე:';
+    $('giftBtns').innerHTML = ['food', 'wood', 'stone', 'gold', 'iron'].map(r => `<span>${RESN[r]} ${Math.floor(p.res[r] || 0)}</span><button data-to="${to}" data-r="${r}" data-n="100">+100</button><button data-to="${to}" data-r="${r}" data-n="500">+500</button><span></span><span></span>`).join('');
+    box.hidden = false;
+  },
+  sendFin() {
+    const send = () => { const d = statsPack(); d.fin = 1; NET.emit('over', d); };
+    send(); clearInterval(NET.overT); let n = 0; NET.overT = setInterval(() => { if (MODE !== 'host' || ++n > 30) { clearInterval(NET.overT); return; } send(); }, 2000);
   },
 
   // ---------- HUD ----------
@@ -137,7 +150,14 @@ const UI = {
     for (const r of RES) $('r_' + r).textContent = Math.floor(p.res[r]);
     $('r_pop').textContent = p.pop + '/' + p.cap;
     $('r_pop').parentElement.classList.toggle('warn', p.pop >= p.cap);
-    $('epochName').textContent = EPOCHS[p.e].n;
+    $('epochName').textContent = EPOCHS[p.e].n + ((G.sea || G.dn) ? ' · ' + (G.sea ? SEASONS[seasonOf(G.t)] : '') + (G.dn ? (daylight(G.t) < 0.5 ? ' ☾' : ' ☀') : '') : '');
+    // a season or the ice is about to change: say so once
+    if (G.sea && MODE !== 'demo') {
+      const sn = seasonOf(G.t); if (this.lastSea !== sn) { if (this.lastSea != null) this.toast(SEASONS[sn] + (sn === 3 ? ': ფერმები ნაკლებს იძლევა, მალე მდინარე გაიყინება' : sn === 0 ? ': ყინული დადნა' : ''), sn === 3 ? 'big' : undefined); this.lastSea = sn; }
+      const x = G.t % (SEASON_LEN * 4), toMelt = SEASON_LEN * 4 - x;
+      if (G.frozen !== undefined && iceDue(G.t) && toMelt < 20 && !this.meltWarned) { this.meltWarned = true; this.toast('ყინული დნება 20 წამში: ჯარი ყინულიდან გაიყვანე', 'alert'); }
+      if (!iceDue(G.t)) this.meltWarned = false;
+    }
     const adv = $('advBar');
     if (p.adv >= 0 && p.e < G.emax) { adv.style.display = 'block'; adv.firstChild.style.width = (100 * (1 - p.adv / EPOCHS[p.e + 1].time)) + '%'; }
     else adv.style.display = 'none';
@@ -466,6 +486,11 @@ const UI = {
       const e = hit.e;
       if (e.o === R.pid && e.k === 1 && UT[e.t].cargo && mu.length && !this.selSet.has(e.id) && mu.some(u => !UT[u.t].naval && !UT[u.t].air)) { this.issue({ a: 'bo', u: mu.map(u => u.id), b: e.id }); this.mark(e.x, e.y, '#ffe27a'); this.toast('ჯარი ხომალდზე ადის'); return; }
       if (e.o === R.pid && e.k === 1 && mu.length && mu.every(u => UT[u.t].heal) && e.hp < maxHp(e) - 0.5 && !this.selSet.has(e.id)) { this.issue({ a: 'hl', u: mu.map(u => u.id), t: e.id }); const [cx, cy] = entCenter(e); this.mark(cx, cy, '#7dff7a'); return; }
+      if (e.o !== R.pid && e.o >= 0 && allied(e.o, R.pid)) { // an ally's: go there, never attack it
+        if (mu.length) { const [cx, cy] = entCenter(e); this.issue({ a: 'mv', u: mu.map(u => u.id), x: cx, y: cy + (e.k === 2 ? e.s / 2 + 0.6 : 0), am: 0 }); this.mark(cx, cy, '#7ad0ff'); }
+        else { this.setSel([e.id]); SND.play('select'); }
+        return;
+      }
       if (e.o === R.pid) {
         if (mu.length && e.k === 2 && mw.length && (!e.done || e.hp < BT[e.t].hp - 1 || e.t === 'farm' || e.t === 'store' || (BT[e.t].drop && mw.some(w => w.carryA > 0)))) {
           if (e.t === 'farm' && e.done) this.issue({ a: 'gf', u: mw.map(u => u.id), b: e.id });
@@ -623,9 +648,9 @@ const UI = {
   renderLobby() {
     const isHost = NET.mode === 'host';
     $('lobbyCode').textContent = NET.code;
-    $('lobbyList').innerHTML = NET.slots.map((s, i) => `<li><i style="background:${COLORS[i].c}"></i><span>${esc(s.name)}${s.ai ? ' · ' + DIFFS[s.diff].n : ''}${i === 0 ? ' · მასპინძელი' : ''}${!s.ai && s.n === NET.nonce ? ' (შენ)' : ''}</span>${isHost && s.ai ? `<button data-l="diff" data-i="${i}">დონე</button>` : ''}${isHost && i > 0 ? `<button data-l="rm" data-i="${i}">წაშლა</button>` : ''}</li>`).join('') || '<li><span>ოთახს ვუკავშირდები…</span></li>';
+    $('lobbyList').innerHTML = NET.slots.map((s, i) => `<li><i style="background:${COLORS[i].c}"></i><span>${esc(s.name)}${s.ai ? ' · ' + DIFFS[s.diff].n : ''}${i === 0 ? ' · მასპინძელი' : ''}${!s.ai && s.n === NET.nonce ? ' (შენ)' : ''}</span>${NET.slots.length > 2 || s.tm ? (isHost ? `<button data-l="tm" data-i="${i}">${s.tm ? 'გუნდი ' + s.tm : 'გუნდი: არა'}</button>` : (s.tm ? ` <b>გუნდი ${s.tm}</b>` : '')) : ''}${isHost && s.ai ? `<button data-l="diff" data-i="${i}">დონე</button>` : ''}${isHost && i > 0 ? `<button data-l="rm" data-i="${i}">წაშლა</button>` : ''}</li>`).join('') || '<li><span>ოთახს ვუკავშირდები…</span></li>';
     $('lobbyHost').hidden = !isHost;
-    $('lbE0').disabled = $('lbE1').disabled = $('lbRes').disabled = $('lbPop').disabled = $('lbTw').disabled = $('lbSpd').disabled = $('lbMap').disabled = !isHost;
+    $('lbE0').disabled = $('lbE1').disabled = $('lbRes').disabled = $('lbPop').disabled = $('lbTw').disabled = $('lbSpd').disabled = $('lbMap').disabled = !isHost; for (const id of ['lbSz', 'lbSea', 'lbDn']) if ($(id)) $(id).disabled = !isHost;
     $('lobbyGuest').hidden = isHost;
     $('lobbyStart').disabled = NET.slots.length < 2;
     this.lobbyVia();
@@ -687,7 +712,7 @@ const UI = {
 
   // ---------- start ----------
   startGame(mode, seed, cfg, pid, opt) {
-    MODE = mode; PAUSED = false; this.over = false;
+    MODE = mode; PAUSED = false; this.over = false; this.lastSea = null; this.meltWarned = false; NET.pendFin = false;
     newGame(seed, cfg, opt); G.cfg = cfg;
     R.pid = pid;
     if (mode === 'guest') { G.ents = []; G.m = new Map(); G.blk = G.blk.map(v => v === 3 ? 0 : v); }
@@ -803,6 +828,7 @@ const SAVE = {
     if (!s || s.v !== this.V || !s.g) { UI.toast('შენახული თამაში ვერ ჩაიტვირთა'); this.clear(); return false; }
     try {
       const g = s.g;
+      setMapSize(g.N || 64);
       g.ter = Uint8Array.from(g.ter); g.blk = Uint8Array.from(g.blk); g.resAt = Int32Array.from(g.resAt);
       g.m = new Map(); for (const e of g.ents) g.m.set(e.id, e);
       g.resChanged = new Set(); g.proj = []; g.shots = []; g.deaths = []; g.gone = []; g.alerts = [];
@@ -964,7 +990,8 @@ function trainRoles(b) {
 // ---------- epoch choice ----------
 function epochOpt(pre) {
   const e0 = +$(pre + 'E0').value, emax = Math.max(e0, +$(pre + 'E1').value);
-  return { e0, emax, res: +$(pre + 'Res').value, pop: +$(pre + 'Pop').value, tw: +$(pre + 'Tw').value, spd: +$(pre + 'Spd').value, map: +$(pre + 'Map').value };
+  const v = id => $(pre + id) ? +$(pre + id).value : undefined;
+  return { e0, emax, res: +$(pre + 'Res').value, pop: +$(pre + 'Pop').value, tw: +$(pre + 'Tw').value, spd: +$(pre + 'Spd').value, map: +$(pre + 'Map').value, sz: v('Sz') | 0, sea: v('Sea') == null ? 1 : v('Sea'), dn: v('Dn') == null ? 1 : v('Dn') };
 }
 function fillEpochSelects() {
   for (const id of ['spE0', 'spE1', 'lbE0', 'lbE1']) {
@@ -983,6 +1010,9 @@ function fillEpochSelects() {
   $('spPpl').innerHTML = '<option value="-1">შემთხვევითი</option>' + PEOPLES.map((q, i) => `<option value="${i}">${q.n}</option>`).join('');
   for (const id of ['spMap', 'lbMap']) $(id).innerHTML = MAPS.map((n, i) => `<option value="${i}">${n}</option>`).join('');
   $('lbMap').addEventListener('change', () => NET.sendLobby());
+  for (const id of ['spSz', 'lbSz']) if ($(id)) { $(id).innerHTML = MAP_SIZES.map((m, i) => `<option value="${i}">${m.n}</option>`).join(''); $(id).value = 0; }
+  for (const id of ['spSea', 'lbSea', 'spDn', 'lbDn']) if ($(id)) { $(id).innerHTML = '<option value="1">ჩართული</option><option value="0">გამორთული</option>'; $(id).value = 1; }
+  for (const id of ['lbSz', 'lbSea', 'lbDn']) if ($(id)) $(id).addEventListener('change', () => NET.sendLobby());
   for (const pre of ['sp', 'lb']) {
     $(pre + 'E0').addEventListener('change', () => { if (+$(pre + 'E1').value < +$(pre + 'E0').value) $(pre + 'E1').value = $(pre + 'E0').value; if (pre === 'lb') NET.sendLobby(); });
     $(pre + 'E1').addEventListener('change', () => { if (+$(pre + 'E1').value < +$(pre + 'E0').value) $(pre + 'E0').value = $(pre + 'E1').value; if (pre === 'lb') NET.sendLobby(); });
@@ -1065,7 +1095,10 @@ function boot() {
   $('bAdd').onclick = () => { UI.addMode = !UI.addMode; $('bAdd').classList.toggle('on', UI.addMode); UI.toast(UI.addMode ? 'დამატება ჩართულია: შეხებით უმატებ ან აკლებ მონიშნულს' : 'დამატება გამორთულია'); };
   $('bAmove').onclick = () => { UI.amove = !UI.amove; if (UI.amove) UI.toast('შეეხე რუკას: ჯარი გზად ყველა მტერს შეუტევს'); UI.hud(); };
   $('bHome').onclick = () => { const tc = G.ents.find(e => e.o === R.pid && e.t === 'tc'); if (tc) { R.centerOn(tc.x + 1.5, tc.y + 1.5); UI.setSel([tc.id]); } };
-  $('bMenu').onclick = () => { if (MODE === 'sp') PAUSED = true; UI.showScreen('pause'); $('pauseNote').hidden = MODE === 'sp'; };
+  $('bMenu').onclick = () => { if (MODE === 'sp') PAUSED = true; UI.showScreen('pause'); $('pauseNote').hidden = MODE === 'sp'; UI.giftBox(); };
+  $('giftBtns').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !G) return; const to = +b.dataset.to, r = b.dataset.r, n = +b.dataset.n, p = G.players[R.pid];
+    if ((p.res[r] || 0) < n) { UI.toast('არ გყოფნის: ' + RESN[r]); return; }
+    UI.issue({ a: 'gift', to, r, n }); if (MODE === 'guest') p.res[r] -= n; UI.toast(n + ' ' + RESN[r] + ' გაეგზავნა: ' + G.players[to].name); UI.giftBox(); });
   // menus
   const go = id => () => { SND.init(); UI.showScreen(id); };
   $('mpRetry').onclick = () => { try { location.reload(); } catch (e) { } };
@@ -1076,7 +1109,11 @@ function boot() {
   $('spStart').onclick = () => {
     const n = +document.querySelector('#spOpp .on').dataset.v, diff = +document.querySelector('#spDiff .on').dataset.v;
     const cfg = [{ name: 'შენ', col: 0, ppl: +$('spPpl').value }];
-    for (let i = 0; i < n; i++) cfg.push({ name: ['ჩრდილოეთის ტომი', 'სამხრეთის სამეფო', 'აღმოსავლეთის ხანატი'][i], ai: true, diff, col: i + 1 });
+    // with an ally the first computer plays on your side; it needs at least one enemy left
+    const al = document.querySelector('#spAlly .on') ? +document.querySelector('#spAlly .on').dataset.v : 0, nn = al ? Math.max(n, 1) + 1 : n;
+    if (al) cfg[0].tm = 1;
+    for (let i = 0; i < nn; i++) cfg.push({ name: al && i === 0 ? 'მოკავშირე სამეფო' : ['ჩრდილოეთის ტომი', 'სამხრეთის სამეფო', 'აღმოსავლეთის ხანატი'][Math.min(2, al ? i - 1 : i)], ai: true, diff, col: i + 1, tm: al && i === 0 ? 1 : 0 });
+    if (cfg.length > 4) cfg.length = 4;
     UI.startGame('sp', Math.floor(Math.random() * 1e9), cfg, 0, epochOpt('sp'));
   };
   const nameIn = $('mpName');
@@ -1089,7 +1126,7 @@ function boot() {
     if (code.replace(/[^A-Za-z0-9]/g, '').length !== 4) { UI.toast('ჩაწერე ოთახის 4-ასოიანი კოდი'); return; }
     try { NET.slots = []; UI.showScreen('lobby'); NET.code = code.toUpperCase(); UI.renderLobby(); await NET.join(code, myName()); } catch (e) { const k = e && e.message; UI.toast(k === 'noroom' ? 'ასეთი ოთახი ახლა არ არის. შეამოწმე კოდი და ის, რომ მასპინძელს ოთახი ღია აქვს' : k === 'net' || k === 'nolib' ? 'ინტერნეტთან კავშირი ვერ დამყარდა, სცადე თავიდან' : 'ოთახში შესვლა ვერ მოხერხდა'); UI.showScreen('mpMenu'); }
   };
-  $('lobbyList').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i; if (b.dataset.l === 'rm') NET.removeSlot(i); else NET.cycleDiff(i); });
+  $('lobbyList').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i; if (b.dataset.l === 'rm') NET.removeSlot(i); else if (b.dataset.l === 'tm') NET.cycleTeam(i); else NET.cycleDiff(i); });
   $('lobbyAI').onclick = () => NET.addAI();
   $('lobbyStart').onclick = () => NET.startHost();
   $('pResume').onclick = () => { PAUSED = false; UI.showScreen(null); $('hud').hidden = false; };
@@ -1140,7 +1177,7 @@ function boot() {
     if (!Number.isFinite(dt)) dt = 0;
     if (G) {
       if (MODE === 'guest') NET.guestTick(dt);
-      else if (!PAUSED && !UI.over) {
+      else if (!PAUSED && (!UI.over || (MODE === 'host' && NET.pendFin))) {
         acc += dt * (MODE === 'demo' ? 1 : (G.speed || 1));
         let n = 0;
         while (acc >= 1 / 30 && n < 6) {
@@ -1149,6 +1186,7 @@ function boot() {
         }
         if (n >= 6) acc = 0;
         if (MODE === 'host') NET.hostTick(dt);
+        if (MODE === 'host' && NET.pendFin && gameDecided()) { NET.pendFin = false; UI.sendFin(); }
       } else if (MODE === 'host' && UI.over) NET.hostTick(dt);
       if (MODE === 'demo') {
         demoT -= dt;

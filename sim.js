@@ -5,6 +5,7 @@ let G = null;
 function newGame(seed, slots, opt) {
   const rnd = mulberry32(seed);
   opt = opt || {};
+  setMapSize((MAP_SIZES[opt.sz | 0] || MAP_SIZES[0]).N);
   const e0 = clamp(opt.e0 | 0, 0, 5), emax = clamp(opt.emax == null ? 5 : opt.emax | 0, e0, 5);
   G = {
     seed, t: 0, e0, emax, nid: 1, ents: [], res: [], proj: [], shots: [], deaths: [], gone: [], resChanged: new Set(),
@@ -12,9 +13,10 @@ function newGame(seed, slots, opt) {
       name: s.name, col: s.col != null ? s.col : i, ai: !!s.ai, diff: s.diff != null ? s.diff : 1, human: !s.ai,
       res: startRes(opt.res | 0, e0), e: e0, adv: -1, pop: 0, cap: 0, alive: true,
       tech: { atk: 0, arm: 0, gat: 0, frm: 0, edu: 0, med: 0 }, price: { food: 100, wood: 100, stone: 100, iron: 100 },
-      aim: {}, stats: newStats(), ppl: s.ppl != null && s.ppl >= 0 ? s.ppl | 0 : Math.floor(mulberry32(seed + i * 7919)() * PEOPLES.length),
+      tm: s.tm | 0, aim: {}, stats: newStats(), ppl: s.ppl != null && s.ppl >= 0 ? s.ppl | 0 : Math.floor(mulberry32(seed + i * 7919)() * PEOPLES.length),
     })),
   };
+  G.N = N; G.sz = opt.sz | 0; G.sea = opt.sea == null ? 1 : opt.sea | 0; G.dn = opt.dn == null ? 1 : opt.dn | 0;
   G.speed = [0.6, 1, 1.6][clamp(opt.spd == null ? 1 : opt.spd | 0, 0, 2)];
   G.towerMax = TOWER_LIMITS[clamp(opt.tw | 0, 0, TOWER_LIMITS.length - 1)];
   G.popMax = POP_LIMITS[clamp(opt.pop == null ? 2 : opt.pop | 0, 0, POP_LIMITS.length - 1)];
@@ -26,6 +28,62 @@ function newGame(seed, slots, opt) {
 
 const POP_LIMITS = [50, 100, 200, 300, 500];
 const TOWER_LIMITS = [0, 3, 5, 10, 20]; // 0 = no limit
+// players on the same team (chosen in the room) never fight each other; -1 is nobody's (animals)
+function allied(a, b) { if (a === b) return true; if (a == null || b == null || a < 0 || b < 0) return false; const A = G.players[a], B = G.players[b]; return !!(A && B && A.tm && A.tm === B.tm); }
+// ---- seasons and day and night (both follow the game clock, so every phone in a room shows the same) ----
+const SEASON_LEN = 180, SEASONS = ['გაზაფხული', 'ზაფხული', 'შემოდგომა', 'ზამთარი'];
+const DAY_LEN = 360; // 4 min day, 20 s dusk, 80 s night, 20 s dawn
+function seasonOf(t) { return G && G.sea ? Math.floor(t / SEASON_LEN) % 4 : 1; }
+// 1 at noon, 0 at deepest night
+function daylight(t) {
+  if (!G || !G.dn) return 1;
+  const x = ((t % DAY_LEN) + DAY_LEN) % DAY_LEN;
+  if (x < 240) return 1; if (x < 260) return 1 - (x - 240) / 20; if (x < 340) return 0; return (x - 340) / 20;
+}
+// the river freezes a little after winter starts and melts when it ends; the open sea stays water
+function iceDue(t) { if (!G || !G.sea) return false; const x = t % (SEASON_LEN * 4); return x >= SEASON_LEN * 3 + 15; }
+function iceTiles() {
+  if (G.iceT) return G.iceT;
+  const out = [];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    if (G.ter[y * N + x] !== 4) continue;
+    let near = false;
+    for (let j = -2; j <= 2 && !near; j++) for (let i = -2; i <= 2; i++) { const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= N || Y >= N) continue; if (G.ter[Y * N + X] !== 4) { near = true; break; } }
+    if (near) out.push(y * N + x);
+  }
+  return (G.iceT = out);
+}
+function seasonTick() {
+  if (!G.sea) return;
+  const want = iceDue(G.t);
+  if (!!G.frozen === want) return;
+  G.frozen = want;
+  for (const i of iceTiles()) {
+    if (want && G.blk[i] === 1) G.blk[i] = 7;
+    else if (!want && G.blk[i] === 7) G.blk[i] = 1;
+  }
+  // nobody is caught: ships in ice move to open water, troops on melting ice step to the bank
+  for (const u of G.ents) {
+    if (u.k !== 1 || UT[u.t].air) continue;
+    const i = Math.floor(u.y) * N + Math.floor(u.x), v = G.blk[i];
+    const nav = !!UT[u.t].naval;
+    if ((nav && v === 7) || (!nav && !want && v === 1)) {
+      const sp = nearestTile(u.x, u.y, nav ? (k => G.blk[k] === 1) : (k => G.blk[k] === 0 || G.blk[k] === 4 || G.blk[k] === 5));
+      if (sp) { u.x = sp[0]; u.y = sp[1]; u.path = null; }
+    }
+  }
+  if (typeof UI !== 'undefined' && UI.onIce) UI.onIce(want);
+}
+function nearestTile(x, y, ok) {
+  for (let r = 1; r < 12; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+    if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+    const X = Math.floor(x) + i, Y = Math.floor(y) + j; if (X < 0 || Y < 0 || X >= N || Y >= N) continue;
+    if (ok(Y * N + X)) return [X + 0.5, Y + 0.5];
+  }
+  return null;
+}
+// the game is over once everyone still standing is on one side
+function gameDecided() { const al = G.players.map((p, i) => p.alive ? i : -1).filter(i => i >= 0); return al.every(a => al.every(b => allied(a, b))); }
 function towerCount(pid) { return G.ents.filter(b => b.k === 2 && b.o === pid && b.t === 'tower').length; }
 function towerFull(pid) { return G.towerMax > 0 && towerCount(pid) >= G.towerMax; }
 // research at the town center: one level per epoch reached
@@ -112,11 +170,12 @@ function genMap(rnd, np, mt) {
   if (mt === 6) { // a large sea in the middle, land all around it
     for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
       const d = dist(x + 0.5, y + 0.5, N / 2, N / 2) + (n1(x * 1.5, y * 1.5) - 0.5) * 6;
-      if (d < 15) wet(x, y); else if (d < 16.6) shore(x, y);
+      const k = N / 64; if (d < 15 * k) wet(x, y); else if (d < 15 * k + 1.6) shore(x, y);
     }
   }
   // lakes
-  const lakes = [3 + Math.floor(rnd() * 3), 1 + Math.floor(rnd() * 2), 2, 8 + Math.floor(rnd() * 3), 1, 0, 1][mt] || 0;
+  const AREA = (N * N) / 4096; // bigger maps get more of everything
+  const lakes = Math.round(([3 + Math.floor(rnd() * 3), 1 + Math.floor(rnd() * 2), 2, 8 + Math.floor(rnd() * 3), 1, 0, 1][mt] || 0) * AREA);
   for (let l = 0; l < lakes; l++) {
     let cx, cy, tries = 0;
     do { cx = 8 + rnd() * (N - 16); cy = 8 + rnd() * (N - 16); tries++; } while (nearStart(cx, cy, 16) && tries < 50);
@@ -166,18 +225,18 @@ function genMap(rnd, np, mt) {
     p = at(-0.55, 11.5); cluster('iron', p[0], p[1], 4);
   }
   // scattered forests
-  const forests = [16, 9, 30, 14, 5, 16, 14][mt];
+  const forests = Math.round([16, 9, 30, 14, 5, 16, 14][mt] * (N * N) / 4096);
   for (let i = 0; i < forests; i++) {
     let cx, cy, tries = 0;
     do { cx = 3 + rnd() * (N - 6); cy = 3 + rnd() * (N - 6); tries++; } while (nearStart(cx, cy, 11) && tries < 40);
     blob('tree', cx, cy, 14 + Math.floor(rnd() * 26), 2.5 + rnd() * 2.5);
   }
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < Math.round(6 * (N * N) / 4096 / 3) * 3; i++) {
     let cx, cy, tries = 0;
     do { cx = 10 + rnd() * (N - 20); cy = 10 + rnd() * (N - 20); tries++; } while (nearStart(cx, cy, 15) && tries < 40);
     cluster(['gold', 'stone', 'iron'][i % 3], Math.round(cx), Math.round(cy), 5);
   }
-  for (let i = 0; i < 6; i++) blob('berry', 8 + rnd() * (N - 16), 8 + rnd() * (N - 16), 5, 1.5);
+  for (let i = 0; i < Math.round(6 * (N * N) / 4096); i++) blob('berry', 8 + rnd() * (N - 16), 8 + rnd() * (N - 16), 5, 1.5);
   // fish in deep water, away from the shore
   for (let y = 2; y < N - 2; y++) for (let x = 2; x < N - 2; x++) {
     if (G.blk[y * N + x] !== 1 || rnd() > 0.045) continue;
@@ -286,7 +345,7 @@ let NAV = false; // true while a ship is being moved or routed
 let PO = -9;      // owner of the unit being moved: its own gates open for it
 let AIR = false;  // true while an aircraft is being moved: it flies over everything
 function isFree(x, y) { if (x < 0 || y < 0 || x >= N || y >= N) return false; return passI(y * N + x); }
-function passI(i) { if (AIR) return true; const v = G.blk[i]; if (v === 6) return !NAV && G.gateO && G.gateO[i] === PO; return NAV ? v === 1 || v === 5 : v === 0 || v === 4 || v === 5; }
+function passI(i) { if (AIR) return true; const v = G.blk[i]; if (v === 7) return !NAV; if (v === 6) return !NAV && G.gateO && G.gateO[i] >= 0 && allied(G.gateO[i], PO); return NAV ? v === 1 || v === 5 : v === 0 || v === 4 || v === 5; }
 function gateOpen(b) { G.gateO = G.gateO || {}; const i = b.y * N + b.x; G.blk[i] = 6; G.gateO[i] = b.lk ? -2 : b.o; }
 // the piece and its neighbours of the same kind along the wall's line, one on each side (a gate is up to 3 pieces wide)
 function pieceAt(x, y, t, o) { for (const e of G.ents) if (e.k === 2 && e.t === t && e.o === o && e.x === x && e.y === y) return e; return null; }
@@ -355,6 +414,8 @@ function updatePop() {
 
 // ---- pathfinding (A*, 8 directions) ----
 const PF = { g: new Float32Array(N * N), came: new Int32Array(N * N), stamp: new Uint32Array(N * N), cl: new Uint32Array(N * N), gen: 0, heap: [] };
+// the map's size changes from game to game: the path finder's buffers follow it
+function setMapSize(n) { N = n; if (PF.g.length !== N * N) { PF.g = new Float32Array(N * N); PF.came = new Int32Array(N * N); PF.stamp = new Uint32Array(N * N); PF.cl = new Uint32Array(N * N); PF.gen = 0; } }
 function heapPush(h, n, f) { h.push([f, n]); let i = h.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (h[p][0] <= h[i][0]) break; [h[p], h[i]] = [h[i], h[p]]; i = p; } }
 function heapPop(h) {
   const top = h[0], last = h.pop();
@@ -468,13 +529,13 @@ function exec(pid, c) {
       break;
     }
     case 'bt': { // tower / town center focus fire
-      const t = G.m.get(c.t); if (!t || t.o === pid) return;
+      const t = G.m.get(c.t); if (!t || allied(t.o, pid)) return;
       for (const b of own(pid, c.u, e => e.k === 2 && BT[e.t].atk)) b.ftgt = t.id;
       break;
     }
     case 'sn': { for (const u of own(pid, c.u, e => e.k === 1)) u.hold = !!c.v; break; }
     case 'at': {
-      const t = G.m.get(c.t); if (!t || t.o === pid) return;
+      const t = G.m.get(c.t); if (!t || allied(t.o, pid)) return;
       for (const u of own(pid, c.u, e => e.k === 1)) { (setAttack(u, t), u.manual = true); u.amove = false; }
       break;
     }
@@ -522,7 +583,7 @@ function exec(pid, c) {
       break;
     }
     case 'cv': { // priests try to win an enemy unit over
-      const t = G.m.get(c.t); if (!t || t.o === pid || t.k !== 1 || UT[t.t].hero) return;
+      const t = G.m.get(c.t); if (!t || allied(t.o, pid) || t.k !== 1 || UT[t.t].hero) return;
       for (const u of own(pid, c.u, e => e.k === 1 && UT[e.t].heal)) { u.st = 'convert'; u.tgt = t.id; u.path = null; u.cvT = 0; }
       break;
     }
@@ -654,6 +715,13 @@ function exec(pid, c) {
         for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) G.blk[(y + j) * N + x + i] = 4;
         b.plots.push([x, y]); b.crops = b.crops || []; b.crops[b.plots.length - 1] = 0;
       }
+      break;
+    }
+    case 'gift': { // resources to a living ally, no fee
+      const q = G.players[c.to], n = Math.floor(+c.n);
+      if (!q || c.to === pid || !q.alive || !allied(c.to, pid) || !RES.includes(c.r) || !(n > 0) || n > 5000 || (p.res[c.r] || 0) < n) return;
+      p.res[c.r] -= n; q.res[c.r] = (q.res[c.r] || 0) + n;
+      if (typeof UI !== 'undefined' && UI.onGift) UI.onGift(pid, c.to, c.r, n);
       break;
     }
     case 'bell': { // call nearby workers into the town center for shelter
@@ -824,7 +892,7 @@ function moveTo0(u, x, y, am) {
 function setAttack(u, t) {
   if (UT[u.t].power) return; // prophets only call storms
   if (!canHit(u, t) && !UT[u.t].heal) return;
-  if (UT[u.t].heal) { if (t.k === 1 && !UT[t.t].hero && !UT[t.t].air && t.o !== u.o) { u.st = 'convert'; u.tgt = t.id; u.path = null; u.cvT = 0; } return; } // a priest's attack is winning the enemy over
+  if (UT[u.t].heal) { if (t.k === 1 && !UT[t.t].hero && !UT[t.t].air && !allied(t.o, u.o)) { u.st = 'convert'; u.tgt = t.id; u.path = null; u.cvT = 0; } return; } // a priest's attack is winning the enemy over
   u.st = 'attack'; u.tgt = t.id; u.path = null; u.repath = 0;
 }
 function startGather(u, rid, fid) {
@@ -885,7 +953,7 @@ function buildHash() {
   HASH = new Map();
   for (const e of G.ents) {
     if (e.k !== 1) continue;
-    const key = (Math.floor(e.y / 2) * 64 + Math.floor(e.x / 2));
+    const key = (Math.floor(e.y / 2) * 128 + Math.floor(e.x / 2));
     let a = HASH.get(key); if (!a) HASH.set(key, a = []); a.push(e);
   }
 }
@@ -893,7 +961,7 @@ function buildHash() {
 function calamity(u, x, y) {
   const dm = 70 * (1 + 0.15 * (G.players[u.o] ? G.players[u.o].e : 0));
   for (const e of G.ents.slice()) {
-    if (e.o === u.o || e.hp <= 0) continue;
+    if (allied(e.o, u.o) || e.hp <= 0) continue;
     const d2 = e.k === 2 ? edgeDist(x, y, e) : dist(x, y, e.x, e.y); if (d2 > 2.5) continue;
     damage(u.id, e, e.k === 2 ? dm * 2.5 : dm, 'prp');
   }
@@ -943,7 +1011,7 @@ function heroAura(dt) {
 }
 function nearUnits(x, y, r, fn) {
   const x0 = Math.floor((x - r) / 2), x1 = Math.floor((x + r) / 2), y0 = Math.floor((y - r) / 2), y1 = Math.floor((y + r) / 2);
-  for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) { const a = HASH.get(j * 64 + i); if (a) for (const e of a) fn(e); }
+  for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) { const a = HASH.get(j * 128 + i); if (a) for (const e of a) fn(e); }
 }
 function canHit(a, t) {
   if (a.k === 1 && UT[a.t].shipOnly && !(t.k === 1 && UT[t.t].naval)) return false; // submarines hunt ships only
@@ -954,13 +1022,13 @@ function canHit(a, t) {
 function findEnemy(e, x, y, r) {
   let best = null, bd = r;
   nearUnits(x, y, r, u => {
-    if (u.o === e.o || u.hp <= 0 || !canHit(e, u)) return;
+    if (allied(u.o, e.o) || u.hp <= 0 || !canHit(e, u)) return;
     const d = dist(x, y, u.x, u.y); if (d < bd) { bd = d; best = u; }
   });
   if (best) return best;
   // buildings (only for military)
   for (const b of G.ents) {
-    if (b.k !== 2 || b.o === e.o || b.hp <= 0) continue;
+    if (b.k !== 2 || allied(b.o, e.o) || b.hp <= 0) continue;
     const d = edgeDist(x, y, b); if (d < bd) { bd = d; best = b; }
   }
   return best;
@@ -981,7 +1049,7 @@ function damage(src, t, amt, srcRole) {
     const role = UT[t.t].role;
     if (t.st === 'idle' && role !== 'wrk') setAttack(t, G.m.get(src));
   }
-  if (t.o >= 0 && src && G.m.get(src) && G.m.get(src).o !== t.o) addAlert(t);
+  if (t.o >= 0 && src && G.m.get(src) && !allied(G.m.get(src).o, t.o)) addAlert(t);
   if (t.k === 2 && t.o >= 0) G.players[t.o].underAttack = G.t;
   if (t.k === 1 && t.o >= 0) G.players[t.o].underAttack = G.t;
   if (t.hp <= 0) kill(t, src);
@@ -1031,6 +1099,7 @@ const SHOT_SND = { stone: 'sling', arrow: 'arrow', bolt: 'arrow', ball: 'gun', b
 function step(dt) {
   G.t += dt;
   buildHash();
+  seasonTick();
   for (let i = G.ents.length - 1; i >= 0; i--) {
     const e = G.ents[i]; if (!e || e.hp <= 0) continue;
     if (e.k === 1) { NAV = !!UT[e.t].naval; AIR = !!UT[e.t].air; PO = e.o; updUnit(e, dt); NAV = false; AIR = false; PO = -9; if (UT[e.t].role === 'wrk' || UT[e.t].role === 'fsh') { NAV = !!UT[e.t].naval; idleCheck(e, dt); NAV = false; } } else updBuilding(e, dt);
@@ -1048,7 +1117,7 @@ function step(dt) {
         const [tx, ty] = t ? entCenter(t) : [p.tx, p.ty];
         FX.boom(tx, ty, p.kind);
         const hits = [];
-        nearUnits(tx, ty, p.splash + 0.5, u => { if (u.o !== p.o && dist(u.x, u.y, tx, ty) < p.splash) hits.push(u); });
+        nearUnits(tx, ty, p.splash + 0.5, u => { if (!allied(u.o, p.o) && dist(u.x, u.y, tx, ty) < p.splash) hits.push(u); });
         for (const u of hits) damage(p.src, u, p.dmg * (u === t ? 1 : 0.5), p.role);
         if (t && t.k === 2) damage(p.src, t, p.dmg, p.role);
       } else if (t) {
@@ -1212,7 +1281,7 @@ function updUnit(u, dt) {
     }
     case 'heal': case 'convert': {
       const t = G.m.get(u.tgt), conv = u.st === 'convert';
-      if (!t || t.hp <= 0 || (!conv && (t.o !== u.o || t.hp >= maxHp(t))) || (conv && t.o === u.o)) { u.st = 'idle'; u.tgt = null; u.cvT = 0; break; }
+      if (!t || t.hp <= 0 || (!conv && (t.o !== u.o || t.hp >= maxHp(t))) || (conv && allied(t.o, u.o))) { u.st = 'idle'; u.tgt = null; u.cvT = 0; break; }
       const [tx, ty] = entCenter(t), r = conv ? 4.5 : d.rng;
       if (dist(u.x, u.y, tx, ty) > r) { u.repath = (u.repath || 0) - dt; if (!u.path || !u.path.length || u.repath <= 0) { u.repath = 1; u.path = findPath(u.x, u.y, { x: Math.floor(tx), y: Math.floor(ty), w: 1, h: 1 }); } followPath(u, dt, d.spd); u.cvT = 0; break; }
       faceTo(u, tx, ty); u.anim = 2;
@@ -1418,7 +1487,7 @@ function updFarm(u, d, p, dt) {
   }
   u.anim = 3; u.act = 'farm'; u.carry = 'food';
   u.ft -= dt; if (u.ft <= 0) u.fx = null; // move to another spot on the plot now and then
-  const amt = GATHER.farm * (1 + 0.08 * p.e) * farmMult(f) * gatMul(p) * (1 + 0.15 * (p.tech.frm || 0)) * dt;
+  const amt = GATHER.farm * (1 + 0.08 * p.e) * farmMult(f) * gatMul(p) * (1 + 0.15 * (p.tech.frm || 0)) * (seasonOf(G.t) === 3 ? 0.6 : 1) * dt;
   u.carryA += amt;
   if (u.carryA >= 5) { if (p.ppl === 1) u.carryA *= 1.15; p.res.food += u.carryA; addGath(p, 'food', u.carryA); u.carryA = 0; u.dropFx = G.t; }
   f.crops = f.crops || []; f.crops[u.plot] = Math.min(1, (f.crops[u.plot] || 0) + dt * 0.03);
@@ -1574,9 +1643,9 @@ function updBuilding(b, dt) {
       if (ft && ft.hp > 0 && (ft.k === 2 ? edgeDist(cx, cy, ft) + b.s / 2 : dist(cx, cy, ft.x, ft.y)) <= rng) best = ft;
       else {
         if (b.ftgt != null && (!ft || ft.hp <= 0)) b.ftgt = null;
-        nearUnits(cx, cy, bd, u => { if (u.o !== b.o) { const dd = dist(cx, cy, u.x, u.y); if (dd < bd) { bd = dd; best = u; } } });
+        nearUnits(cx, cy, bd, u => { if (!allied(u.o, b.o)) { const dd = dist(cx, cy, u.x, u.y); if (dd < bd) { bd = dd; best = u; } } });
         if (!best) for (const e2 of G.ents) { // no soldiers near: shoot enemy buildings in range
-          if (e2.k !== 2 || e2.o === b.o || e2.o < 0 || e2.hp <= 0) continue;
+          if (e2.k !== 2 || allied(e2.o, b.o) || e2.o < 0 || e2.hp <= 0) continue;
           const dd = edgeDist(cx, cy, e2) + b.s / 2; if (dd < bd) { bd = dd; best = e2; }
         }
       }

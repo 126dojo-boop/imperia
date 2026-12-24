@@ -21,7 +21,7 @@ const AI = {
     const tc = blds.find(b => b.t === 'tc'); if (!tc) return;
     const home = [tc.x + 1.5, tc.y + 1.5];
     // never send workers to gather next to an enemy base: only resources nearer home than any enemy town, and away from enemy towers
-    const foeB = G.ents.filter(e => e.k === 2 && e.o !== pi && e.o >= 0 && (e.t === 'tc' || e.t === 'tower' || e.t === 'fort' || e.t === 'bar'));
+    const foeB = G.ents.filter(e => e.k === 2 && !allied(e.o, pi) && e.o >= 0 && (e.t === 'tc' || e.t === 'tower' || e.t === 'fort' || e.t === 'bar'));
     const safe = r => { const dh = dist(r.x, r.y, home[0], home[1]); for (const b of foeB) { const d = dist(r.x, r.y, b.x + b.s / 2, b.y + b.s / 2); if (d < 12 || (b.t === 'tc' && d < dh)) return false; } return true; };
     const count = t => blds.filter(b => b.t === t).length;
     const building = t => blds.some(b => b.t === t && !b.done);
@@ -164,7 +164,7 @@ const AI = {
     for (const b of blds) if (b.t === 'tower' && b.done && !(b.upT > 0)) { const nx = TOWER_UP[(b.lv || 0) + 1]; if (nx && nx.ep <= p.e && spare(nx.cost)) { this.ex(pi, { a: 'tup', b: b.id }); break; } }
     // 8. army production
     // counters: spearmen against horses, anti-air guns against aircraft
-    const foe = G.ents.filter(e => e.k === 1 && e.o !== pi && e.o >= 0 && UT[e.t].role !== 'wrk');
+    const foe = G.ents.filter(e => e.k === 1 && !allied(e.o, pi) && e.o >= 0 && UT[e.t].role !== 'wrk');
     const fcav = foe.filter(e => UT[e.t].role === 'cav' || UT[e.t].role === 'har').length, fair = foe.filter(e => UT[e.t].air).length;
     const mix = p.e === 0 ? ['inf', 'rng', 'pik'] : p.e === 1 ? ['inf', 'rng', 'cav', 'pik', 'har'] : ['inf', 'rng', 'cav', 'sie', 'pik', 'har', 'rng'];
     if (fcav > 4) mix.push('pik', 'pik');
@@ -286,7 +286,7 @@ const AI = {
   threat(pi, blds) {
     let best = null, bd = 1e9;
     for (const e of G.ents) {
-      if (e.o === pi || e.k !== 1) continue;
+      if (allied(e.o, pi) || e.k !== 1) continue;
       for (const b of blds) {
         const d = edgeDist(e.x, e.y, b);
         if (d < 7 && d < bd) { bd = d; best = e; }
@@ -297,7 +297,7 @@ const AI = {
   pickTarget(pi, from) {
     let best = null, bd = 1e9;
     for (const e of G.ents) {
-      if (e.o === pi || e.k !== 2 || !G.players[e.o] || !G.players[e.o].alive) continue;
+      if (allied(e.o, pi) || e.k !== 2 || !G.players[e.o] || !G.players[e.o].alive) continue;
       const [x, y] = entCenter(e);
       const d = dist(from[0], from[1], x, y) * (e.t === 'tc' ? 0.7 : 1);
       if (d < bd) { bd = d; best = e; }

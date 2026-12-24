@@ -1306,6 +1306,26 @@ const R3 = {
     }
     for (const [id, o] of this.bobj) if (!seen.has(id)) { this.scene.remove(o); this.bobj.delete(id); }
   },
+  // seasons: snow-white ground in winter, golden in autumn, and a sheet of ice over the river while it is frozen
+  syncSeason() {
+    if (!this.terr || !G) return;
+    const sn = seasonOf(G.t), key = sn + '_' + (this.terr.id || 0);
+    if (this.seaKey !== key) {
+      this.seaKey = key;
+      const m = this.terr.material; if (m && m.color) m.color.set(sn === 3 ? '#d4dce6' : sn === 2 ? '#f0d9a8' : sn === 0 ? '#f2fff0' : '#ffffff');
+      if (m && sn === 3 && m.emissive) m.emissive.set('#8c96a4'); else if (m && m.emissive) m.emissive.set('#000000');
+    }
+    const ice = iceDue(G.t);
+    if (ice && (!this.ice || this.ice.userData.N !== N || this.ice.userData.seed !== G.seed)) {
+      if (this.ice) this.scene.remove(this.ice);
+      const pos = [];
+      for (const i of iceTiles()) { const x = i % N, y = (i / N) | 0, h = -0.1; pos.push(x, h, y, x, h, y + 1, x + 1, h, y, x + 1, h, y, x, h, y + 1, x + 1, h, y + 1); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+      this.ice = new THREE.Mesh(g, this.stdMat({ color: '#e4f3fb', roughness: 0.25, metalness: 0.05, transparent: true, opacity: 0.92, side: THREE.DoubleSide }));
+      this.ice.receiveShadow = true; this.ice.userData.N = N; this.ice.userData.seed = G.seed; this.scene.add(this.ice);
+    }
+    if (this.ice) this.ice.visible = ice;
+  },
   // a gate is a row of up to 3 pieces in a wall: stone or wooden towers at its two ends, a beam across the top,
   // and a portcullis that rises when the owner's troops come near (never for enemies) and stays down when locked
   syncGate(e, ep, ci, o) {
@@ -1975,6 +1995,7 @@ const R3 = {
     if (this.resT <= 0) { this.resT = 0.5; this.updateProps(false); this.updatePlots(); }
     if (this.waterMat && this.waterMat.normalMap) { this.waterMat.normalMap.offset.x = R.time * 0.03; this.waterMat.normalMap.offset.y = R.time * 0.018; }
     this.syncBuildings(); this.syncUnits(); this.syncProj(); this.syncGhost();
+    try { this.syncSeason(); } catch (e) { }
     this.placeCamera();
     this.r.render(this.scene, this.cam);
     this.probe(dt);

@@ -47,6 +47,8 @@ const R = {
 
   // ---------- terrain ----------
   buildTerrain() {
+    // the map's size is set per game: fog buffers follow it
+    if (this.vis.length !== N * N) { this.vis = new Uint8Array(N * N); this.seen = new Uint8Array(N * N); this.fog.width = this.fog.height = N; this.fogData = this.fctx.createImageData(N, N); }
     if (this.use3d && this.build3d()) return;
     if (this.terrain && this.terrain.is3d) this.terrain = null;
     // big canvases can fail on phones (no context, or an error): fall back to a smaller terrain
@@ -234,12 +236,14 @@ const R = {
 
   // ---------- fog of war ----------
   updateFog() {
-    const v = this.vis;
+    const v = this.vis; this.dl = G ? daylight(G.t) : 1;
     if (this.pid < 0) { v.fill(2); this.seen.fill(1); return; }
     v.fill(0);
     for (const e of G.ents) {
-      if (e.o !== this.pid) continue;
-      const sight = e.k === 1 ? UT[e.t].sight : BT[e.t].sight;
+      if (!allied(e.o, this.pid)) continue; // allies share what they see
+      // at night troops see less; towers, forts and town centres light their torches and see further
+      const dl = this.dl == null ? 1 : this.dl, lit = e.k === 2 && (e.t === 'tower' || e.t === 'tc' || e.t === 'fort');
+      const sight = e.k === 1 ? UT[e.t].sight * (0.6 + 0.4 * dl) : BT[e.t].sight + (lit ? 2 * (1 - dl) : 0);
       const [cx, cy] = entCenter(e);
       const r = sight + (e.k === 2 ? e.s / 2 : 0), r2 = r * r;
       for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(N - 1, cy + r); y++)
@@ -258,7 +262,7 @@ const R = {
   visible(x, y) { if (this.pid < 0) return true; const tx = Math.floor(x), ty = Math.floor(y); return tx >= 0 && ty >= 0 && tx < N && ty < N && this.vis[ty * N + tx] > 0; },
   seenAt(x, y) { if (this.pid < 0) return true; const tx = Math.floor(x), ty = Math.floor(y); return tx >= 0 && ty >= 0 && tx < N && ty < N && this.seen[ty * N + tx] > 0; },
   entVisible(e) {
-    if (this.pid < 0 || e.o === this.pid) return true;
+    if (this.pid < 0 || allied(e.o, this.pid)) return true;
     if (e.k === 2) { for (let y = e.y; y < e.y + e.s; y++) for (let x = e.x; x < e.x + e.s; x++) if (this.seenAt(x, y)) return true; return false; }
     return this.visible(e.x, e.y);
   },
@@ -292,7 +296,12 @@ const R = {
     const ox = N * HW;
     const sx = clamp(vx0 + ox, 0, this.tW), sy = clamp(vy0, 0, this.tH), ts = this.tScale || 1;
     const sw = clamp(vx0 + ox + vw, 0, this.tW) - sx, sh = clamp(vy0 + vh, 0, this.tH) - sy;
-    if (sw > 0 && sh > 0 && !this.use3d) c.drawImage(this.terrain, sx * ts, sy * ts, sw * ts, sh * ts, sx - ox, sy, sw, sh);
+    if (sw > 0 && sh > 0 && !this.use3d) {
+      c.drawImage(this.terrain, sx * ts, sy * ts, sw * ts, sh * ts, sx - ox, sy, sw, sh);
+      const sn = seasonOf(G.t);
+      if (sn === 3 || sn === 2) { c.fillStyle = sn === 3 ? 'rgba(235,242,255,0.28)' : 'rgba(210,140,40,0.10)'; c.fillRect(sx - ox, sy, sw, sh); }
+      if (iceDue(G.t)) { c.fillStyle = 'rgba(225,242,252,0.88)'; for (const i of iceTiles()) { const x = i % N, y = (i / N) | 0; const [qx, qy] = this.iso(x + 0.5, y + 0.5); if (qx < vx0 - 40 || qx > vx0 + vw + 40 || qy < vy0 - 40 || qy > vy0 + vh + 40) continue; c.beginPath(); c.moveTo(qx - HW, qy); c.lineTo(qx, qy + HH); c.lineTo(qx + HW, qy); c.lineTo(qx, qy - HH); c.fill(); } }
+    }
     const inView = (ix, iy, m) => ix > vx0 - m && ix < vx0 + vw + m && iy > vy0 - m && iy < vy0 + vh + m * 1.6;
 
     // ground layer: farms, rubble, corpses, selection rings, rally lines, markers
@@ -358,6 +367,23 @@ const R = {
       const off = Math.sin(this.time * 0.6 + w[2] * 3) * 8;
       c.strokeStyle = `rgba(230,245,255,${(a - 0.55) * 1.2})`; c.lineWidth = 1.2;
       c.beginPath(); c.moveTo(ix - 7 + off, iy + Math.cos(w[2]) * 5); c.lineTo(ix + 3 + off, iy + Math.cos(w[2]) * 5); c.stroke();
+    }
+    // night: the land darkens and the towns' torches glow (drawn over the 3D view too, so it costs almost nothing)
+    const dl = G ? daylight(G.t) : 1;
+    if (dl < 0.999) {
+      const k = 1 - dl;
+      c.fillStyle = `rgba(10,16,48,${(0.36 * k).toFixed(3)})`; c.fillRect(vx0 - 40, vy0 - 40, vw + 80, vh + 80);
+      c.save(); c.globalCompositeOperation = 'lighter';
+      for (const e of G.ents) {
+        if (e.k !== 2 || !e.done || e.hp <= 0 || !(e.t === 'tc' || e.t === 'tower' || e.t === 'fort' || e.t === 'house' || e.t === 'bar' || e.t === 'gate')) continue;
+        const [cx, cy] = entCenter(e); if (!this.seenAt(cx, cy)) continue;
+        const [ix, iy] = this.iso(cx, cy); if (!inView(ix, iy, 160)) continue;
+        const big = e.t === 'tower' || e.t === 'fort' || e.t === 'tc', rr = (big ? 120 : 60) * (0.7 + 0.3 * Math.sin(this.time * 3 + e.id));
+        const g = c.createRadialGradient(ix, iy - 10, 4, ix, iy - 10, rr);
+        g.addColorStop(0, `rgba(255,170,70,${(0.34 * k).toFixed(3)})`); g.addColorStop(1, 'rgba(255,140,40,0)');
+        c.fillStyle = g; c.beginPath(); c.ellipse(ix, iy - 10, rr, rr * 0.6, 0, 0, Math.PI * 2); c.fill();
+      }
+      c.restore();
     }
     // fog
     if (this.pid >= 0) {
@@ -549,7 +575,7 @@ const R = {
   drawSelection(c) {
     for (const id of UI.sel) {
       const e = G.m.get(id); if (!e) continue;
-      const mine = e.o === this.pid, col = mine ? '#7dff7a' : '#ff6a5a';
+      const mine = e.o === this.pid, col = mine ? '#7dff7a' : allied(e.o, this.pid) ? '#7ad0ff' : '#ff6a5a';
       if (e.k === 1) {
         const [ix, iy] = this.iso(e.x, e.y), big = UT[e.t].big;
         c.strokeStyle = col; c.lineWidth = 1.4; c.beginPath(); c.ellipse(ix, iy, big ? 15 : 9, big ? 7.5 : 4.5, 0, 0, Math.PI * 2); c.stroke();

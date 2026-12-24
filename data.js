@@ -1,7 +1,8 @@
 'use strict';
 // ---- constants & game data ----
 const HW = 32, HH = 16;          // half tile width / height in iso pixels
-const N = 64;                    // map size in tiles
+let N = 64;                      // map size in tiles (set for each game)
+const MAP_SIZES = [{ n: 'პატარა (64×64)', N: 64 }, { n: 'საშუალო (96×96)', N: 96 }, { n: 'დიდი (128×128)', N: 128 }];
 const RES = ['food', 'wood', 'stone', 'gold', 'iron'];
 // peoples: each player belongs to one, with its own strength
 const PEOPLES = [
